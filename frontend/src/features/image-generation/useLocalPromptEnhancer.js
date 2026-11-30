@@ -19,6 +19,7 @@ import {
   streamEnhancePromptApi,
 } from './imageGenerationApi';
 import { useBidirectionalTranslation } from './useBidirectionalTranslation';
+import { useAiMode } from '../ai-settings/useAiMode';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH (Stylesheets / Config)
@@ -32,6 +33,7 @@ import { useBidirectionalTranslation } from './useBidirectionalTranslation';
  * @returns {Object} Trạng thái AI Local, nội dung gợi ý SSE và các hàm điều khiển.
  */
 export function useLocalPromptEnhancer() {
+  const { mode, unavailableMessage } = useAiMode();
   const [enhancerStatus, setEnhancerStatus] = useState({
     running: false,
     ready: false,
@@ -64,6 +66,7 @@ export function useLocalPromptEnhancer() {
 
   /** Làm mới trạng thái bật/tắt thực tế của AI Local từ Backend. */
   const refreshEnhancerStatus = async (signal) => {
+    if (mode !== 'local') return;
     try {
       const data = await requestLocalEnhancerStatus({ signal });
       if (!signal?.aborted) setEnhancerStatus(data);
@@ -74,13 +77,18 @@ export function useLocalPromptEnhancer() {
 
   useEffect(() => {
     const controller = new AbortController();
-    refreshEnhancerStatus(controller.signal);
     return () => {
       controller.abort();
       streamControllerRef.current?.abort();
       streamControllerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refreshEnhancerStatus(controller.signal);
+    return () => controller.abort();
+  }, [mode]);
 
   /** Dừng luồng SSE gợi ý đang chạy (nếu có). */
   const handleStopEnhancing = () => {
@@ -95,6 +103,7 @@ export function useLocalPromptEnhancer() {
 
   /** Bật hoặc tắt tiến trình llama-server cổng 8080 để chủ động tiết kiệm RAM. */
   const handleToggleEnhancer = async () => {
+    if (unavailableMessage) { setEnhanceError(unavailableMessage); return; }
     if (togglingEnhancer) return;
     setTogglingEnhancer(true);
     setEnhanceError('');
@@ -135,6 +144,7 @@ export function useLocalPromptEnhancer() {
   const handleEnhancePrompt = async (rawPrompt, stylePreset = null) => {
     const cleanPrompt = (rawPrompt || '').trim();
     if (!cleanPrompt || enhancing || togglingEnhancer) return;
+    if (unavailableMessage) { setEnhanceError(unavailableMessage); return; }
 
     const controller = new AbortController();
     streamControllerRef.current = controller;

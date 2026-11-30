@@ -22,6 +22,8 @@ import { useOfflineChat } from './useOfflineChat';
 import { useChatViewport } from './useChatViewport';
 
 import OfflineChatComposer from './OfflineChatComposer';
+import { useAiMode } from '../ai-settings/useAiMode';
+import AiModeNotice from '../ai-settings/AiModeNotice';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -38,6 +40,7 @@ const OfflineChatMessages = lazy(() => import('./OfflineChatMessages'));
  * @returns {React.ReactElement} Nút bong bóng Trợ Lý AI và cửa sổ nổi RAG Offline.
  */
 export default function OfflineChatWidget() {
+  const { mode } = useAiMode();
   const {
     statusData,
     modelActionBusy,
@@ -87,7 +90,7 @@ export default function OfflineChatWidget() {
   const effectiveQwenSlot = modelActionBusy === 'starting' ? { ...qwenSlot, status: 'loading' } : qwenSlot;
   const isKnowledgeEmpty = Boolean(knowledge && knowledge.doc_count === 0);
   const isMissingRagModels = Boolean(
-    statusData && (qwenSlot.model_exists === false || bgeSlot.model_exists === false)
+    mode === 'local' && statusData && (qwenSlot.model_exists === false || bgeSlot.model_exists === false)
   );
 
   const fabDotClass =
@@ -106,7 +109,7 @@ export default function OfflineChatWidget() {
           type="button"
           className="atelier-offline-fab"
           onClick={() => setIsOpen(true)}
-          title="Mở Trợ Lý AI (RAG Offline)"
+          title={`Mở Trợ Lý AI (${mode === 'local' ? 'Local' : 'Online API'})`}
         >
           <span className={`atelier-offline-fab-dot ${fabDotClass}`} />
           <Cpu size={18} />
@@ -118,7 +121,7 @@ export default function OfflineChatWidget() {
       <div
         className={`atelier-offline-widget-window ${isExpanded ? 'expanded' : ''}`}
         hidden={!isOpen}
-        aria-label="Trợ Lý AI RAG Offline"
+        aria-label="Trợ Lý AI"
         role="region"
       >
         {/* Thanh tiêu đề 1 hàng gọn nhẹ, giữ đủ nút bật/tắt model, chỉ mục và phóng to */}
@@ -130,8 +133,8 @@ export default function OfflineChatWidget() {
             <div className="atelier-offline-title-text">
               <h4>Trợ Lý AI</h4>
               <div className="atelier-offline-subtitle-row">
-                <OfflineModelStatusPill slot={effectiveQwenSlot} />
-                {knowledge && (
+                {mode === 'local' ? <OfflineModelStatusPill slot={effectiveQwenSlot} /> : <span className="atelier-offline-mini-meta">{mode === 'online' ? 'Online · Chưa cấu hình API' : 'Đang đọc chế độ AI'}</span>}
+                {mode === 'local' && knowledge && (
                   <span className="atelier-offline-mini-meta">
                     {knowledge.doc_count} tệp · {knowledge.chunk_count} đoạn
                   </span>
@@ -172,6 +175,8 @@ export default function OfflineChatWidget() {
             <button
               type="button"
               className={`atelier-offline-icon-btn ${showInspector ? 'is-active' : ''}`}
+              hidden={mode !== 'local'}
+              style={mode !== 'local' ? { display: 'none' } : undefined}
               onClick={() => setShowInspector((prev) => !prev)}
               aria-label="Thông tin và điều khiển model"
               aria-expanded={showInspector}
@@ -226,6 +231,7 @@ export default function OfflineChatWidget() {
         )}
 
         <div className="atelier-offline-main">
+        <AiModeNotice />
         {/* Thông báo thân thiện kèm nút chuyển tới Quản lý AI Local khi chưa tải gói Chatbot RAG */}
         {isMissingRagModels && (
           <div
@@ -265,7 +271,7 @@ export default function OfflineChatWidget() {
           </div>
         )}
         {/* Ngăn kéo thông số model, RAM và thao tác đầy đủ (mặc định thu gọn) */}
-        {showInspector && (
+        {showInspector && mode === 'local' && (
           <OfflineInspectorDrawer
             effectiveQwenSlot={effectiveQwenSlot}
             qwenSlot={qwenSlot}
@@ -283,7 +289,7 @@ export default function OfflineChatWidget() {
           />
         )}
 
-        {isKnowledgeEmpty && (
+        {mode === 'local' && isKnowledgeEmpty && (
           <div className="atelier-offline-banner is-warning" role="status">
             <span>
               Kho tri thức <code>docs/knowledge/</code> đang trống. Hãy thêm tệp <code>.md</code> và bấm Cập nhật chỉ mục.

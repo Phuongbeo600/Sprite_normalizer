@@ -230,6 +230,7 @@ def _create_test_sqlite_db():
                 first_name TEXT NULL,
                 full_name TEXT NULL,
                 avatar_url TEXT NULL,
+                ai_mode TEXT NOT NULL DEFAULT 'local',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """))

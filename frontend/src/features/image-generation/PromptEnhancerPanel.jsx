@@ -27,6 +27,7 @@ import { Sparkles, Square, Check, RotateCcw, X, RefreshCw, AlertCircle, Language
  * @returns {React.ReactElement|null} Khung gợi ý SSE hoặc null khi chưa kích hoạt.
  */
 export default function PromptEnhancerPanel({
+  aiMode = 'local',
   enhancing,
   enhancePhase,
   enhancePhaseMsg,
@@ -45,11 +46,11 @@ export default function PromptEnhancerPanel({
   }
 
   return (
-    <div className="atelier-gen-enhancer-panel" role="region" aria-label="Gợi ý từ AI Local">
+    <div className="atelier-gen-enhancer-panel" role="region" aria-label="Gợi ý prompt từ AI">
       <div className="atelier-gen-enhancer-header">
         <div className="atelier-gen-enhancer-title">
           <Sparkles size={14} color="#c084fc" />
-          <span>Gợi ý từ AI Local (PromptEnhancer 7B)</span>
+          <span>{aiMode === 'local' ? 'Gợi ý từ AI Local (PromptEnhancer 7B)' : 'Gợi ý prompt · Online API'}</span>
           {enhancing && (
             <span className="atelier-gen-enhancer-badge">
               <RefreshCw size={12} className="spin" />

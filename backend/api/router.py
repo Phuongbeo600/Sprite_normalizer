@@ -30,6 +30,8 @@ from backend.api.v1.users import users_router
 from backend.api.v1.offline_chat import offline_chat_router
 # models_router: Phân hệ quản lý và tải model AI Local (/api/models)
 from backend.api.v1.models import models_router
+# ai_settings_router: Cấu hình chế độ AI theo tài khoản.
+from backend.api.v1.ai_settings import ai_settings_router
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -48,6 +50,7 @@ api_router.include_router(translation_router)
 api_router.include_router(testbed_router)
 api_router.include_router(offline_chat_router)
 api_router.include_router(models_router)
+api_router.include_router(ai_settings_router)
 
 
 @api_router.get("/health", tags=["Health Check"])

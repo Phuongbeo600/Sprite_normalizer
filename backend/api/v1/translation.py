@@ -7,7 +7,7 @@
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 # ========================================================
 # APIRouter, HTTPException: Định nghĩa các tuyến API và xử lý phản hồi HTTP
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Schemas & Services)
@@ -21,6 +21,7 @@ from backend.schemas.translation import (
 )
 # TranslationService: Dịch vụ dịch thuật offline bằng mô hình nơ-ron CTranslate2
 from backend.services.translation_service import TranslationService
+from backend.api.ai_mode_dependencies import require_local_ai
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -28,7 +29,10 @@ from backend.services.translation_service import TranslationService
 # (Không áp dụng cho file backend)
 
 
-translation_router = APIRouter(prefix="/translate", tags=["Translation (Offline AI)"])
+translation_router = APIRouter(
+    prefix="/translate", tags=["Translation (Offline AI)"],
+    dependencies=[Depends(require_local_ai)],
+)
 
 
 @translation_router.post("", response_model=TranslationResponse)

@@ -104,6 +104,21 @@ def _read_request_field(request: Any, field_name: str, default: Any = None) -> A
     return getattr(request, field_name, default)
 
 
+def request_needs_translation(request: Any) -> bool:
+    """Nhận diện yêu cầu cần bước dịch sẵn có trước khi chạy pipeline tạo ảnh.
+
+    @param request Yêu cầu tạo ảnh hoặc từ điển tương thích.
+    @returns True nếu một trường văn bản cần dịch sang tiếng Anh.
+    """
+    return any(
+        isinstance(value, str) and _needs_translation_to_english(value)
+        for value in (
+            _read_request_field(request, name)
+            for name in ("prompt", "style_preset", "anatomical_description", "color_count_description")
+        )
+    )
+
+
 def _format_color_count_limit(color_count: int) -> str:
     """Biên dịch số lượng màu đo được thành ràng buộc giới hạn số màu (không truyền mã màu cụ thể)."""
     noun = "color" if color_count == 1 else "colors"

@@ -33,6 +33,7 @@ import HelpCenter from '../features/help/HelpCenter';
 // OfflineChatWidget: Trợ lý AI RAG Offline dạng cửa sổ nổi ở góc dưới phải (Qwen3.5-4B & BGE-M3)
 import OfflineChatWidget from '../features/offline-chat/OfflineChatWidget';
 import { useAuthSession } from '../features/authentication/useAuthSession';
+import AiModeProvider from '../features/ai-settings/AiModeProvider';
 
 // Đọc trạng thái cấu hình AI khi mở dự án.
 import { getProjectApiConfig } from '../shared/api/projectApiConfig';
@@ -263,6 +264,7 @@ export default function App() {
   }
 
   return (
+    <AiModeProvider key={currentUser.id}>
     <div className="app-layout atelier-app-layout">
       {/* 1. Sidebar Cột Trái Cố Định */}
       <Sidebar
@@ -359,5 +361,6 @@ export default function App() {
       {/* 5. Trợ lý AI Chatbot RAG Offline dạng cửa sổ nổi */}
       <OfflineChatWidget />
     </div>
+    </AiModeProvider>
   );
 }

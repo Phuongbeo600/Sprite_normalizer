@@ -67,7 +67,9 @@ def ensure_user_columns(conn_or_session):
         ("middle_name", "VARCHAR(50) NULL"),
         ("first_name", "VARCHAR(50) NULL"),
         ("full_name", "VARCHAR(150) NULL"),
-        ("avatar_url", "LONGTEXT NULL")
+        ("avatar_url", "LONGTEXT NULL"),
+        # Tài khoản có sẵn tiếp tục dùng Local sau khi nâng cấp.
+        ("ai_mode", "VARCHAR(10) NOT NULL DEFAULT 'local'")
     ]
     for col_name, col_type in user_cols:
         try:

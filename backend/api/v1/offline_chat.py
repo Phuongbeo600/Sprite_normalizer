@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Core, DB, Repositories, SSE & Services)
 # ========================================================
 from backend.api.dependencies import authenticate_jwt_bearer, get_current_user_optional
+from backend.api.ai_mode_dependencies import require_local_ai
 from backend.api.load_control import RATE_LIMIT_AI_CHAT, ai_chat_concurrency, check_rate_limit
 from backend.api.v1.offline_chat_stream import build_offline_chat_sse_response, replay_saved_turn_sse
 from backend.db import SessionLocal
@@ -67,6 +68,15 @@ def _require_jwt_user(authorization: Optional[str] = Header(default=None)) -> Di
         db.close()
 
 
+def _require_local_rag(user: dict = Depends(_require_jwt_user)) -> dict:
+    """Tái sử dụng phiên xác thực ngắn của RAG để kiểm tra chế độ AI trước thực thi.
+
+    @param user Tài khoản từ cùng factory DB đang phục vụ lịch sử hội thoại.
+    @returns Tài khoản Local hoặc lỗi Online chưa cấu hình.
+    """
+    return require_local_ai(user)
+
+
 def _raise_domain_http_error(exc: Exception) -> None:
     """Chuyển đổi ngoại lệ miền của Offline Chat sang mã HTTP tương ứng."""
     if isinstance(exc, OfflineChatNotFoundError):
@@ -87,7 +97,7 @@ async def get_offline_chat_status():
     return await run_in_threadpool(service.get_full_status)
 
 
-@offline_chat_router.post("/model/start")
+@offline_chat_router.post("/model/start", dependencies=[Depends(require_local_ai)])
 async def start_offline_chat_model(
     http_request: Request = None,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
@@ -126,7 +136,7 @@ async def stop_offline_chat_model(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@offline_chat_router.post("/knowledge/reindex")
+@offline_chat_router.post("/knowledge/reindex", dependencies=[Depends(require_local_ai)])
 async def reindex_offline_knowledge(
     request: OfflineReindexRequest,
     http_request: Request = None,
@@ -218,7 +228,7 @@ async def delete_offline_session(
         db.close()
 
 
-@offline_chat_router.post("/stream")
+@offline_chat_router.post("/stream", dependencies=[Depends(_require_local_rag)])
 async def stream_offline_rag_chat(
     request: OfflineChatStreamRequest,
     http_request: Request = None,

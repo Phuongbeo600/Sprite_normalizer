@@ -17,6 +17,8 @@ import {
 // ========================================================
 // LocalModelsManager: Giao diện quản lý, tải và kiểm tra toàn vẹn các gói model AI Local
 import LocalModelsManager from './LocalModelsManager';
+import AiModeSettings from './AiModeSettings';
+import { useAiMode } from '../ai-settings/useAiMode';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -34,6 +36,7 @@ import './settings-atelier.css';
  * @returns {React.ReactElement} Giao diện cài đặt chung của ứng dụng.
  */
 export default function Settings() {
+  const { mode } = useAiMode();
   return (
     <div className="atelier-settings-root">
       {/* ========================================================
@@ -80,7 +83,8 @@ export default function Settings() {
       {/* ========================================================
           3. QUẢN LÝ & TẢI MODEL AI LOCAL THEO NHU CẦU
           ======================================================== */}
-      <LocalModelsManager />
+      <AiModeSettings />
+      {mode === 'local' && <LocalModelsManager />}
     </div>
   );
 }

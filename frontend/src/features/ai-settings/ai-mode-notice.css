@@ -1,0 +1,4 @@
+/* Thông báo dùng chung ở các chức năng AI, không định nghĩa bảng màu riêng. */
+.ai-mode-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 16px; margin: 10px 0; color: var(--atl-text-secondary); background: var(--atl-bg-input); border: 1px solid var(--atl-border-amethyst); border-radius: var(--radius-sm); font-size: 0.8rem; line-height: 1.6; }
+.ai-mode-notice button { flex-shrink: 0; border: 1px solid var(--atl-border-amethyst); border-radius: var(--radius-sm); background: var(--atl-bg-card); color: var(--atl-text-primary); padding: 6px 10px; cursor: pointer; }
+.ai-mode-notice button:focus-visible { outline: 2px solid var(--atl-amethyst-light); outline-offset: 2px; }

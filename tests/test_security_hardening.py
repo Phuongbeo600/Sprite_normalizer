@@ -73,6 +73,7 @@ class TestSecurityHardening(unittest.TestCase):
                 first_name TEXT,
                 full_name TEXT,
                 avatar_url TEXT,
+                ai_mode TEXT NOT NULL DEFAULT 'local',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """))

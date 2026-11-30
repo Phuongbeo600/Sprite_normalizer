@@ -385,6 +385,7 @@ class TestUserRepository(unittest.TestCase):
                 first_name VARCHAR(100) NULL,
                 full_name VARCHAR(255) NULL,
                 avatar_url TEXT NULL,
+                ai_mode TEXT NOT NULL DEFAULT 'local',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """))

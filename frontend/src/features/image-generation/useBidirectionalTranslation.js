@@ -12,6 +12,7 @@ import { useState } from 'react';
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API dịch thuật offline Backend)
 // ========================================================
 import { requestTranslatePrompt } from './imageGenerationApi';
+import { useAiMode } from '../ai-settings/useAiMode';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH (Bộ đệm RAM dùng chung & nhận diện tiếng Việt)
@@ -59,6 +60,7 @@ export function useBidirectionalTranslation({
   defaultTargetLang = 'en',
   onError,
 }) {
+  const { unavailableMessage } = useAiMode();
   const [targetLang, setTargetLang] = useState(defaultTargetLang);
   const [translatingDirection, setTranslatingDirection] = useState('');
 
@@ -71,6 +73,8 @@ export function useBidirectionalTranslation({
   const handleToggleTranslate = async () => {
     const cleanText = (text || '').trim();
     if (!cleanText || translatingDirection) return;
+    // Kiểm tra trước cache để Online không dùng nhầm kết quả dịch Local đã lưu.
+    if (unavailableMessage) { onError?.(unavailableMessage); return; }
 
     const currentTarget = targetLang;
     const sourceLang = currentTarget === 'en' ? 'vi' : 'en';

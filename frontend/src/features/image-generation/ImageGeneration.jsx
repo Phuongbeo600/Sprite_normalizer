@@ -23,6 +23,8 @@ import { useLocalPromptEnhancer } from './useLocalPromptEnhancer';
 import PromptEnhancerPanel from './PromptEnhancerPanel';
 // ImageApiSource: Phân biệt nguồn mặc định hệ thống và key riêng dự án.
 import ImageApiSource from '../../shared/components/ImageApiSource';
+import { useAiMode } from '../ai-settings/useAiMode';
+import AiModeNotice from '../ai-settings/AiModeNotice';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Tệp định dạng)
@@ -56,6 +58,7 @@ export default function ImageGeneration({
   onTransferToGodot,
   isAiEnabled = true
 }) {
+  const { mode, unavailableMessage } = useAiMode();
   const {
     configStatus,
     checkingConfig,
@@ -284,9 +287,11 @@ export default function ImageGeneration({
               <button
                 type="button"
                 className={`atelier-gen-local-toggle ${localStateClass}`}
+                style={mode !== 'local' ? { display: 'none' } : undefined}
                 onClick={handleToggleEnhancer}
                 disabled={togglingEnhancer || enhancing}
                 title={enhancerStatus.message || 'Bật hoặc tắt máy chủ AI Local (cổng 8080)'}
+                hidden={mode !== 'local'}
               >
                 <span className="atelier-gen-local-dot" aria-hidden="true" />
                 <Power size={12} />
@@ -320,7 +325,7 @@ export default function ImageGeneration({
                 className="atelier-gen-btn-enhance"
                 onClick={() => handleEnhancePrompt(prompt)}
                 disabled={!prompt.trim() || enhancing || togglingEnhancer}
-                title="Dùng AI Local gợi ý nâng cao mô tả nhân vật theo luồng trực tiếp SSE (tự bật cổng 8080 nếu đang tắt)"
+                title={unavailableMessage || 'Dùng AI Local gợi ý nâng cao mô tả nhân vật'}
               >
                 {enhancing ? (
                   <>
@@ -356,7 +361,10 @@ export default function ImageGeneration({
             className="atelier-gen-textarea"
           />
 
+          <AiModeNotice />
+
           <PromptEnhancerPanel
+            aiMode={mode}
             enhancing={enhancing}
             enhancePhase={enhancePhase}
             enhancePhaseMsg={enhancePhaseMsg}

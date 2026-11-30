@@ -43,6 +43,8 @@ from backend.schemas.image_gen import (
 from backend.services.image_gen_service import ImageGenService
 # LocalPromptEnhancerService: Dịch vụ bật/tắt llama-server cổng 8080 và phát luồng gợi ý prompt
 from backend.services.local_prompt_enhancer_service import LocalPromptEnhancerService
+from backend.api.ai_mode_dependencies import require_local_ai
+from backend.services.image_gen_prompts import request_needs_translation
 from backend.api.local_ai_stream import LocalAiStreamingResponse, local_ai_stream, run_local_ai_step
 from backend.providers.image_gen.base import ImageGenRequestError, ImageGenUpstreamError
 
@@ -90,6 +92,10 @@ def generate_image(
     - Giới hạn số lượng tác vụ tạo ảnh đồng thời bằng Semaphore (3 tasks).
     - Nếu truyền project_id, bắt buộc phải kiểm tra quyền sở hữu dự án để tránh dùng chùa API key.
     """
+    # Chặn dịch Argos gián tiếp ở Online, giữ nguyên tạo ảnh khi không cần dịch.
+    if request_needs_translation(request):
+        require_local_ai(current_user if isinstance(current_user, dict) else {})
+
     if http_request is not None and hasattr(http_request, "headers"):
         check_rate_limit(http_request, scope="ai_gen", max_requests=RATE_LIMIT_AI_GEN, current_user=current_user)
 
@@ -129,7 +135,7 @@ def get_local_enhancer_status():
         raise HTTPException(status_code=500, detail=f"Không thể kiểm tra AI Local: {str(exc)}") from exc
 
 
-@image_gen_router.post("/local-enhancer/start", response_model=LocalEnhancerStatusResponse)
+@image_gen_router.post("/local-enhancer/start", response_model=LocalEnhancerStatusResponse, dependencies=[Depends(require_local_ai)])
 def start_local_enhancer():
     """Khởi chạy máy chủ llama-server.exe nạp mô hình PromptEnhancer 7B vào RAM."""
     try:
@@ -158,7 +164,7 @@ def _sse_event(payload: Dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-@image_gen_router.post("/enhance-prompt/stream")
+@image_gen_router.post("/enhance-prompt/stream", dependencies=[Depends(require_local_ai)])
 def stream_enhance_prompt_endpoint(
     request: PromptEnhanceRequest,
     http_request: Request = None,
