@@ -36,6 +36,8 @@ class TestLocalAiResources(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(Manager, "_states", {k: _SlotState() for k in SLOT_SPECS}))
         self.stack.enter_context(patch.object(Manager, "_ensure_reaper_started"))
+        self.stack.enter_context(patch.object(Manager, "_verify_gguf_header", return_value=None))
+        self.stack.enter_context(patch.object(Manager, "_required_ram_mb", return_value=2048.0))
 
     def test_hunyuan_idle_timeout_and_busy_protection(self):
         """Hunyuan rảnh được thu hồi sau 300s nhưng model bận phải còn sống."""

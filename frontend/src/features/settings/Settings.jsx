@@ -6,10 +6,9 @@ import React from 'react';
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 // ========================================================
-// lucide-react: Bộ biểu tượng hiển thị cài đặt chung và thông báo hướng dẫn
+// lucide-react: Bộ biểu tượng hiển thị cài đặt chung
 import {
-  Settings as SettingsIcon,
-  Info
+  Settings as SettingsIcon
 } from 'lucide-react';
 
 // ========================================================
@@ -55,33 +54,7 @@ export default function Settings() {
       </div>
 
       {/* ========================================================
-          2. THÔNG BÁO CHUYỂN ĐỔI QUẢN LÝ API KEY THEO DỰ ÁN
-          ======================================================== */}
-      <div
-        className="atelier-settings-card"
-        style={{
-          borderLeft: '4px solid #c084fc',
-          background: 'rgba(147, 51, 234, 0.08)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
-          <Info size={22} color="#c084fc" style={{ flexShrink: 0, marginTop: '2px' }} />
-          <div>
-            <h4 style={{ color: '#ffffff', margin: '0 0 6px', fontSize: '0.94rem', fontWeight: 700 }}>
-              Quản lý Chìa khóa API đã được chuyển vào từng Dự án độc lập
-            </h4>
-            <p style={{ color: 'var(--atl-text-secondary)', fontSize: '0.825rem', margin: '0 0 10px', lineHeight: '1.5' }}>
-              Mỗi dự án game đều có thể sử dụng API Key riêng (Google Gemini hoặc OpenAI) được lưu tách biệt trong MySQL.
-            </p>
-            <p style={{ color: '#d8b4fe', fontSize: '0.825rem', margin: 0, fontWeight: 600 }}>
-              👉 <strong>Cách cấu hình API Key:</strong> Mở một dự án trong danh sách ➔ Chọn mục <strong>"Cài đặt dự án"</strong> trên thanh điều hướng bên trái để kiểm tra hoặc nhập key riêng cho dự án đó.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================
-          3. QUẢN LÝ & TẢI MODEL AI LOCAL THEO NHU CẦU
+          2. CẤU HÌNH CHẾ ĐỘ AI & QUẢN LÝ MODEL AI LOCAL THEO NHU CẦU
           ======================================================== */}
       <AiModeSettings />
       {mode === 'local' && <LocalModelsManager />}

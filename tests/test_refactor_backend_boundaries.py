@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -73,21 +74,22 @@ class TestRefactorBackendBoundaries(unittest.TestCase):
 
     def test_seed_login_preserves_commit_rollback_policy(self):
         """Đồng bộ mẫu commit thành công và rollback khi lỗi như trước."""
-        for fails in (False, True):
-            db = MagicMock()
-            repo = MagicMock()
-            if fails:
-                db.execute.side_effect = RuntimeError("offline")
-            result = synchronize_development_login(db, repo, "admin", "1", None,
-                                                   lambda *_: (False, False), lambda _: "hashed")
-            if fails:
-                db.rollback.assert_called_once()
-                db.commit.assert_not_called()
-                self.assertIsNone(result)
-            else:
-                db.commit.assert_called_once()
-                db.rollback.assert_not_called()
-                repo.get_by_username.assert_called_once_with(db, "admin")
+        with patch.dict(os.environ, {"SPRITE_ENABLE_DEMO_ACCOUNTS": "true"}):
+            for fails in (False, True):
+                db = MagicMock()
+                repo = MagicMock()
+                if fails:
+                    db.execute.side_effect = RuntimeError("offline")
+                result = synchronize_development_login(db, repo, "admin", "1", None,
+                                                       lambda *_: (False, False), lambda _: "hashed")
+                if fails:
+                    db.rollback.assert_called_once()
+                    db.commit.assert_not_called()
+                    self.assertIsNone(result)
+                else:
+                    db.commit.assert_called_once()
+                    db.rollback.assert_not_called()
+                    repo.get_by_username.assert_called_once_with(db, "admin")
 
     def test_public_user_defaults_and_secret_exclusion(self):
         """Hồ sơ công khai giữ mặc định và loại trường mật khẩu."""
