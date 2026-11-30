@@ -40,6 +40,8 @@ class TestLocalPromptEnhancerService(unittest.TestCase):
         self.stack.enter_context(patch.object(AiRuntimeManager, "_states", {k: _SlotState() for k in SLOT_SPECS}))
         self.stack.enter_context(patch.object(AiRuntimeManager, "_ensure_reaper_started"))
         self.stack.enter_context(patch.object(AiRuntimeManager, "get_memory_snapshot", return_value={"available_mb": 32000}))
+        self.stack.enter_context(patch.object(AiRuntimeManager, "_verify_gguf_header", return_value=None))
+        self.stack.enter_context(patch.object(AiRuntimeManager, "_required_ram_mb", return_value=2048.0))
 
     @patch("backend.services.local_prompt_enhancer_service.requests.get")
     def test_status_offline_khi_cong_8080_chua_mo(self, mock_get):
@@ -265,7 +267,7 @@ class TestOnlinePromptEnhancer(unittest.TestCase):
         mock_online.return_value = iter(["Character: ", "Ice queen."])
         app.dependency_overrides[get_ai_execution_user] = lambda: {"id": 1, "ai_mode": "online"}
         try:
-            with self.client.stream(
+            with patch.dict(os.environ, {"GROQ_API_KEY": "test-groq-key"}), self.client.stream(
                 "POST",
                 "/api/image-gen/enhance-prompt/stream",
                 json={"prompt": "Nữ hoàng băng giá", "auto_start": False},
@@ -291,7 +293,7 @@ class TestOnlinePromptEnhancer(unittest.TestCase):
         mock_post.return_value = fake_resp
         app.dependency_overrides[get_ai_execution_user] = lambda: {"id": 1, "ai_mode": "online"}
         try:
-            with self.client.stream(
+            with patch.dict(os.environ, {"GROQ_API_KEY": "test-groq-key"}), self.client.stream(
                 "POST",
                 "/api/image-gen/enhance-prompt/stream",
                 json={"prompt": "Nữ hoàng băng giá", "auto_start": False},

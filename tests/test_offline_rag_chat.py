@@ -186,13 +186,13 @@ class TestOfflineRetrieverAndRuntimeManager(unittest.TestCase):
 
             AiRuntimeManager._states["qwen_chat"].process = busy_proc
             AiRuntimeManager._states["qwen_chat"].active_requests = 1
-            AiRuntimeManager._states["qwen_chat"].last_used_at = time.monotonic() - 9999
+            AiRuntimeManager._states["qwen_chat"].last_used_at = 1.0
 
             AiRuntimeManager._states["bge_m3_embedding"].process = idle_proc
             AiRuntimeManager._states["bge_m3_embedding"].active_requests = 0
-            AiRuntimeManager._states["bge_m3_embedding"].last_used_at = time.monotonic() - 9999
+            AiRuntimeManager._states["bge_m3_embedding"].last_used_at = 1.0
 
-            reaped = AiRuntimeManager.reap_idle_slots()
+            reaped = AiRuntimeManager.reap_idle_slots(now=10000.0)
             self.assertEqual(reaped, ["bge_m3_embedding"])
             idle_proc.terminate.assert_called_once()
             busy_proc.terminate.assert_not_called()
@@ -200,6 +200,8 @@ class TestOfflineRetrieverAndRuntimeManager(unittest.TestCase):
             # Khi thiếu RAM hoàn toàn (không thể giải phóng slot bận) -> ném MemoryError
             with patch.object(AiRuntimeManager, "_probe_health", return_value="offline"), patch.object(
                 AiRuntimeManager, "get_memory_snapshot", return_value={"total_mb": 8192.0, "available_mb": 300.0, "used_percent": 96.0}
+            ), patch.object(AiRuntimeManager, "_verify_gguf_header", return_value=None), patch.object(
+                AiRuntimeManager, "_required_ram_mb", return_value=2048.0
             ), patch("pathlib.Path.is_file", return_value=True):
                 with self.assertRaises(MemoryError):
                     AiRuntimeManager.ensure_started("bge_m3_embedding")
