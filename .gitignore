@@ -164,7 +164,8 @@ docs/
 # ========================================================
 # 8. BỘ DỮ LIỆU GÁN NHÃN THỦ CÔNG CỤC BỘ (Local Labeling Dataset)
 # ========================================================
-# Thư mục 50 ảnh nhân vật sạch phục vụ gán nhãn YOLO cục bộ (không đưa tệp nhị phân lớn lên Git)
+# Thư mục dataset gán nhãn cục bộ (không đưa tệp nhị phân lớn lên Git)
+data/datasets/
 dataset_50_to_label/
 
 # Tệp bàn giao phiên làm việc cục bộ cho AI Agent

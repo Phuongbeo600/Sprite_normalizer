@@ -24,7 +24,7 @@ import anyio
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Concurrency, Runtime Manager & Service)
 # ========================================================
-from backend.core.load_control import ai_chat_concurrency
+from backend.api.load_control import ai_chat_concurrency
 from backend.services.ai_runtime_manager import AiRuntimeManager
 from backend.api.local_ai_stream import LocalAiStreamingResponse, local_ai_stream, run_local_ai_step
 from backend.services.offline_chat.offline_chat_service import OfflineChatService

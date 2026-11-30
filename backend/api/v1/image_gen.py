@@ -23,9 +23,9 @@ from sqlalchemy.orm import Session
 # get_db: Dependency cấp phiên MySQL
 from backend.db import get_db
 # get_current_user_optional, check_project_access: Kiểm soát quyền truy cập và bảo vệ API key dự án
-from backend.core.dependencies import get_current_user_optional, check_project_access
+from backend.api.dependencies import get_current_user_optional, check_project_access
 # load_control: Kiểm soát tần suất Rate Limiting và giới hạn tải đồng thời Concurrency Limiter
-from backend.core.load_control import (
+from backend.api.load_control import (
     check_rate_limit,
     ai_gen_concurrency,
     ai_chat_concurrency,

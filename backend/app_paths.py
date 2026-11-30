@@ -172,7 +172,7 @@ def resolve_model_path(dev_relative_path: str, desktop_filename: str, env_var: s
     Phân giải đường dẫn tệp model GGUF tương thích cả chế độ Desktop lẫn cấu trúc dự án Dev hiện tại.
     Không di chuyển hoặc ghi đè các tệp model hiện có trong thư mục phát triển.
 
-    @param {str} dev_relative_path Đường dẫn tương đối cũ trong repo (vd `localPromtTess/promptenhancer-7b-Q4_K_M.gguf`).
+    @param {str} dev_relative_path Đường dẫn tương đối trong repo (vd `models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf`).
     @param {str} desktop_filename Tên tệp chuẩn trong thư mục `models/` của người dùng.
     @param {str} env_var Tên biến môi trường cho phép ghi đè đường dẫn trực tiếp (nếu có).
     @returns {Path} Đường dẫn tệp model hiệu lực.

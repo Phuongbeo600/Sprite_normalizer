@@ -19,10 +19,9 @@ from typing import Dict, Optional, Any, Tuple
 from fastapi import Request, HTTPException, status
 
 # ========================================================
-# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Dependencies)
+# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Internal modules)
 # ========================================================
-# get_current_user_optional: Trích xuất thông tin người dùng từ JWT Token hoặc Fallback
-from backend.core.dependencies import get_current_user_optional
+# (Độc lập với dependencies để tránh tham chiếu vòng khi nạp từ schemas/services)
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH (Stylesheets / Config)

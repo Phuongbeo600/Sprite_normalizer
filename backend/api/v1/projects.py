@@ -18,11 +18,9 @@ from sqlalchemy.orm import Session
 # get_db: Dependency cấp phiên MySQL
 from backend.db import get_db
 # get_current_user_optional, check_project_access: Dependency xác thực và kiểm tra quyền sở hữu dự án
-from backend.core.dependencies import get_current_user_optional, check_project_access
+from backend.api.dependencies import get_current_user_optional, check_project_access
 # ProjectService: Dịch vụ nghiệp vụ quản lý dự án
 from backend.services.project_service import ProjectService
-# AiProviderFactory: Khởi tạo provider AI
-from backend.providers.factory import AiProviderFactory
 # Schemas: DTO cấu hình API dự án và lưu trữ bản phân tích preset
 from backend.schemas.project import (
     ProjectApiConfigRequest,
@@ -238,32 +236,14 @@ def test_project_connection(
     """
     check_project_access(db, project_id, current_user)
     try:
-        eff_key, eff_prov, eff_base = project_service.resolve_project_credentials(
+        return project_service.test_project_connection(
             db=db,
             project_id=project_id,
             api_key=req.api_key,
             provider=req.provider,
             base_url=req.base_url,
+            model=req.model,
         )
-        clean_provider = (req.provider or eff_prov or "gemini").lower().strip()
-        if not eff_key or not eff_key.strip():
-            return {
-                "status": "error",
-                "message": f"Chưa có API Key cho nhà cung cấp {clean_provider.upper()}. Vui lòng nhập khóa API.",
-                "provider": clean_provider
-            }
-
-        ai_provider = AiProviderFactory.get_provider(clean_provider)
-        ok, msg = ai_provider.test_connection(
-            api_key=eff_key.strip(),
-            base_url=eff_base,
-            model=req.model
-        )
-        return {
-            "status": "success" if ok else "error",
-            "message": msg,
-            "provider": clean_provider
-        }
     except Exception as e:
         return {
             "status": "error",

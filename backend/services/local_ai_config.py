@@ -28,7 +28,7 @@ PROJECT_ROOT = get_bundle_root()
 # Đường dẫn tệp thực thi llama-server và tệp trọng số lượng tử hóa GGUF
 LLAMA_SERVER_EXE = get_llama_server_exe()
 GGUF_MODEL_PATH = resolve_model_path(
-    "localPromtTess/promptenhancer-7b-Q4_K_M.gguf",
+    "models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf",
     "promptenhancer-7b-Q4_K_M.gguf",
     env_var="LOCAL_PROMPT_ENHANCER_MODEL_PATH",
 )

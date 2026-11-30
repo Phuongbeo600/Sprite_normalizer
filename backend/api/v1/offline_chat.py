@@ -21,17 +21,15 @@ from sqlalchemy.orm import Session
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Core, DB, Repositories, SSE & Services)
 # ========================================================
+from backend.api.dependencies import authenticate_jwt_bearer, get_current_user_optional
+from backend.api.load_control import RATE_LIMIT_AI_CHAT, ai_chat_concurrency, check_rate_limit
 from backend.api.v1.offline_chat_stream import build_offline_chat_sse_response, replay_saved_turn_sse
-from backend.core.dependencies import get_current_user_optional
-from backend.core.load_control import RATE_LIMIT_AI_CHAT, ai_chat_concurrency, check_rate_limit
-from backend.core.security import decode_access_token
 from backend.db import SessionLocal
 from backend.repositories.offline_chat_repository import (
     OfflineChatConflictError,
     OfflineChatForbiddenError,
     OfflineChatNotFoundError,
 )
-from backend.repositories.user_repository import UserRepository
 from backend.schemas.offline_chat import (
     OfflineChatStreamRequest,
     OfflineReindexRequest,
@@ -57,41 +55,16 @@ def _get_db_factory() -> Callable[[], Session]:
 
 
 def _require_jwt_user(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
-    """
-    Xác thực người dùng chỉ qua JWT Bearer từ Backend, tuyệt đối không tin `user_id` từ Frontend.
-
-    @param {Optional[str]} authorization Header Authorization dạng `Bearer <token>`.
-    @returns {Dict[str, Any]} Bản ghi tài khoản hợp lệ đã xác thực.
-    """
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Vui lòng đăng nhập để sử dụng lịch sử Chatbot Offline.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    token = authorization[7:].strip()
-    payload = decode_access_token(token)
-    user_id = payload.get("sub") if isinstance(payload, dict) else None
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
+    """Xác thực người dùng bắt buộc qua JWT Bearer bằng helper dùng chung của tầng API."""
     db = _get_db_factory()()
     try:
-        user = UserRepository().get_by_id(db, int(user_id))
+        return authenticate_jwt_bearer(
+            authorization=authorization,
+            db=db,
+            missing_detail="Vui lòng đăng nhập để sử dụng lịch sử Chatbot Offline.",
+        )
     finally:
         db.close()
-
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Tài khoản không tồn tại hoặc đã bị thu hồi.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
 
 
 def _raise_domain_http_error(exc: Exception) -> None:

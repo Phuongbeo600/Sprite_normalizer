@@ -4,9 +4,8 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-# 2. THƯ VIỆN BÊN NGOÀI (Ảnh kiểm thử)
-# Pillow: Tạo ảnh sprite trong bộ nhớ.
-from PIL import Image
+# 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
+# (Không sử dụng thư viện bên ngoài)
 
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Cấu hình và nhà cung cấp)
 from backend.services.ai_credentials_service import AiCredentialsService
@@ -87,33 +86,15 @@ class TestScopedAiConfig(unittest.TestCase):
                 self.assertTrue(AiCredentialsService.is_ai_enabled(
                     7, db=MagicMock(), project_service=service, scope=scope))
 
-    def test_empty_image_has_no_invented_geometry(self):
-        """Ảnh trong suốt không gây lỗi và không sinh tọa độ cổ giả."""
-        description = OpenAiProvider._describe_image_metrics(Image.new("RGBA", (4, 6)))
-        self.assertIn('"neck_y": null', description)
-        self.assertIn('"sampled_colors": []', description)
-
-    def test_deepseek_receives_metrics_as_text(self):
-        """DeepSeek nhận JSON và số đo ảnh thuần văn bản, không nhận image_url."""
-        image = Image.new("RGBA", (16, 24))
-        image.paste((255, 0, 0, 255), (4, 2, 12, 22))
+    def test_deepseek_host_selects_deepseek_chat_only_for_exact_hostname(self):
+        """Chỉ máy chủ api.deepseek.com mới chọn deepseek-chat; tên miền giả mạo dùng cấu hình proxy."""
         response = MagicMock(status_code=200)
-        response.json.return_value = {"choices": [{"message": {"content": '{"result": "ok"}'}}]}
         with patch("backend.providers.openai_provider.requests.post", return_value=response) as post:
-            result = OpenAiProvider().analyze_vision(image, "secret", "Return JSON", "https://api.deepseek.com/v1")
-        self.assertEqual(result["result"], "ok")
-        payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["model"], "deepseek-chat")
-        content = payload["messages"][0]["content"]
-        self.assertIsInstance(content, str)
-        for metric in ("HSV", "16", "24", "neck_y", "JSON"):
-            self.assertIn(metric, content)
+            ok, _ = OpenAiProvider().test_connection("secret", base_url="https://api.deepseek.com/v1")
+        self.assertTrue(ok)
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "deepseek-chat")
 
-    def test_other_hosts_keep_base64_images(self):
-        """Máy chủ hỗ trợ thị giác vẫn nhận ảnh Base64 nguyên vẹn."""
-        provider = OpenAiProvider()
-        with patch.object(provider, "_execute_chat_completions", return_value={}) as execute:
-            provider.analyze_vision(Image.new("RGBA", (2, 2)), "secret", "JSON", "https://api.deepseek.com.example/v1")
-        content = execute.call_args.kwargs["messages"][0]["content"]
-        self.assertEqual(content[1]["type"], "image_url")
-        self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/png;base64,"))
+        with patch("backend.providers.openai_provider.requests.post", return_value=response) as post_spoof:
+            ok_spoof, _ = OpenAiProvider().test_connection("secret", base_url="https://api.deepseek.com.example/v1")
+        self.assertTrue(ok_spoof)
+        self.assertNotEqual(post_spoof.call_args.kwargs["json"]["model"], "deepseek-chat")

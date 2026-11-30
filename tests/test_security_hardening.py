@@ -29,7 +29,7 @@ from backend.core.security import (
     decode_access_token
 )
 # dependencies: Dependency xác thực FastAPI và kiểm soát quyền sở hữu
-from backend.core.dependencies import (
+from backend.api.dependencies import (
     get_current_user_optional,
     check_project_access,
     require_admin_user

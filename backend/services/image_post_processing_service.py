@@ -19,7 +19,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
 # image_proc_concurrency, validate_sheet_grid_limits: Kiểm soát đồng thời và giới hạn lưới sheet
-from backend.core.load_control import image_proc_concurrency, validate_sheet_grid_limits
+from backend.api.load_control import image_proc_concurrency, validate_sheet_grid_limits
 # CharacterSizeTarget, extract_reference_size_target, normalize_animation_frames_to_reference:
 # Chuẩn hóa kích thước nhân vật đồng nhất cho chuỗi animation theo chiều cao toàn thân và chiều rộng đầu
 from backend.core.processing.character_size_normalizer import (

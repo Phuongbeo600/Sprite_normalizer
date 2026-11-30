@@ -119,6 +119,11 @@ class TestbedService:
     # 2. NGHIỆP VỤ NHÂN VẬT & 15 Ô ẢNH RỜI
     # ========================================================
 
+    def get_character_project_id(self, db: Session, char_id: int) -> Optional[int]:
+        """Tra cứu mã dự án sở hữu nhân vật testbed thông qua Repository."""
+        char_row = self.repo.character_repo.get_by_id(db, char_id)
+        return char_row.get("project_id") if char_row else None
+
     def get_characters(self, db: Session, project_id: int) -> List[Dict[str, Any]]:
         """
         Lấy danh sách tất cả nhân vật của dự án kèm toàn bộ 15 ô ảnh rời đã được nạp từ MySQL.

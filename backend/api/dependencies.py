@@ -251,3 +251,51 @@ def check_sprite_access(
         check_project_access(db, effective_pid, current_user)
 
     return sprite
+
+
+def authenticate_jwt_bearer(
+    authorization: Optional[str],
+    db: Session,
+    missing_detail: str = "Vui lòng đăng nhập để sử dụng tính năng này.",
+) -> Dict[str, Any]:
+    """
+    Xác thực bắt buộc người dùng chỉ qua JWT Bearer Token trong Header HTTP (không dùng fallback query).
+
+    @param authorization: Giá trị Header `Authorization` dạng `Bearer <token>`.
+    @param db: Phiên làm việc CSDL để tra cứu tài khoản hợp lệ.
+    @param missing_detail: Thông điệp lỗi 401 tùy biến khi thiếu token.
+    @returns: Bản ghi tài khoản hợp lệ từ CSDL.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=missing_detail,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = authorization[7:].strip()
+    payload = decode_access_token(token)
+    user_id = payload.get("sub") if isinstance(payload, dict) else None
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        uid = int(user_id)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    user = _user_repository.get_by_id(db, uid)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Tài khoản không tồn tại hoặc đã bị thu hồi.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user

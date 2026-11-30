@@ -27,7 +27,8 @@ from backend.core.metrics.pixel_art_metrics import analyze_sprite
 from backend.core.metrics.metric_primitives import color_noise_statistics
 # slice_sheet: Cắt từng ô, giữ kích thước và phần trong suốt của ô gốc.
 # resize_sprite: Thu nhỏ hoặc ép kích thước từng ô theo thuật toán Nearest Neighbor
-from backend.core.processing.sprite_editing import slice_sheet, resize_sprite
+# recover_native_sprite: Khôi phục độ phân giải pixel thật từ ảnh đã bị phóng to
+from backend.core.processing.sprite_editing import recover_native_sprite, slice_sheet, resize_sprite
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -196,3 +197,51 @@ class SpriteService:
                 return SpriteService.encode_png(normalized_img)
             finally:
                 normalized_img.close()
+
+    @staticmethod
+    def open_oriented_image(source_stream) -> Image.Image:
+        """Mở ảnh từ luồng byte/file và áp dụng đúng hướng EXIF."""
+        with Image.open(source_stream) as source:
+            return ImageOps.exif_transpose(source)
+
+    @classmethod
+    def detect_resolution_from_stream(cls, source_stream) -> dict:
+        """Nhận diện lưới pixel thật và trả PNG đã khôi phục nếu ảnh bị phóng to."""
+        oriented = cls.open_oriented_image(source_stream)
+        try:
+            image, scale = recover_native_sprite(oriented)
+            try:
+                from base64 import b64encode
+                return {
+                    "width": image.width,
+                    "height": image.height,
+                    "scale": scale,
+                    "png": b64encode(cls.encode_png(image)).decode("ascii") if scale > 1 else None,
+                }
+            finally:
+                if image is not oriented:
+                    image.close()
+        finally:
+            oriented.close()
+
+    @classmethod
+    def resize_image_stream(cls, source_stream, target_width: int, target_height: int) -> bytes:
+        """Thu nhỏ hoặc thay đổi kích thước ảnh từ luồng file theo Nearest Neighbor."""
+        oriented = cls.open_oriented_image(source_stream)
+        try:
+            resized = resize_sprite(oriented, target_width, target_height)
+            try:
+                return cls.encode_png(resized)
+            finally:
+                resized.close()
+        finally:
+            oriented.close()
+
+    @classmethod
+    def analyze_colors_from_stream(cls, source_stream) -> dict:
+        """Mở ảnh theo hướng EXIF và phân tích màu sắc, bảng màu LibreSprite."""
+        oriented = cls.open_oriented_image(source_stream)
+        try:
+            return cls.analyze_colors(oriented)
+        finally:
+            oriented.close()

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 # get_db: Dependency cấp phiên MySQL
 from backend.db import get_db
 # get_current_user_optional: Dependency xác thực danh tính qua JWT Bearer Token
-from backend.core.dependencies import get_current_user_optional
+from backend.api.dependencies import get_current_user_optional
 # UserService: Dịch vụ nghiệp vụ xác thực và người dùng
 from backend.services.user_service import UserService
 # Schemas: DTO kiểm tra dữ liệu yêu cầu đăng nhập, đăng ký và cập nhật hồ sơ

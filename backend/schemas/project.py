@@ -22,7 +22,7 @@ from PIL import Image, UnidentifiedImageError
 # ========================================================
 # (Không có phụ thuộc nội bộ)
 # Giới hạn dung lượng dùng chung với ảnh tải lên của ứng dụng.
-from backend.core.load_control import MAX_UPLOAD_SIZE_BYTES
+from backend.api.load_control import MAX_UPLOAD_SIZE_BYTES
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)

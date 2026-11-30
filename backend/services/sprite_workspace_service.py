@@ -196,3 +196,29 @@ class SpriteWorkspaceService:
                 except Exception:
                     pass
         return {"status": "success", "sprite_id": sprite_id, "frames": frames}
+
+    def list_sprites(self, db, project_id):
+        """Lấy danh sách sprite đã lưu thuộc về dự án."""
+        return self.repository.get_sprites_by_project(db, project_id)
+
+    def get_raw_image(self, db, sprite_id, project_id):
+        """Lấy dữ liệu nhị phân ảnh gốc từ kho lưu trữ."""
+        sprite = self.repository.get_sprite_by_id(db, sprite_id, project_id)
+        return sprite.get("raw_image_data") if sprite else None
+
+    def get_processed_image(self, db, sprite_id, project_id):
+        """Lấy dữ liệu nhị phân ảnh đã chuẩn hóa từ kho lưu trữ."""
+        sprite = self.repository.get_sprite_by_id(db, sprite_id, project_id)
+        return sprite.get("processed_image_data") if sprite else None
+
+    def delete_sprite(self, db, sprite_id, project_id):
+        """Xóa vĩnh viễn sprite và toàn bộ frame con liên quan."""
+        return self.repository.delete_sprite(db, sprite_id, project_id)
+
+    def get_frame_sprite_id(self, db, frame_id):
+        """Tra cứu `sprite_id` sở hữu một frame cắt rời phục vụ kiểm tra quyền."""
+        return self.repository.get_frame_sprite_id(db, frame_id)
+
+    def get_frame_image(self, db, frame_id):
+        """Lấy dữ liệu nhị phân PNG của một frame cắt rời."""
+        return self.repository.get_frame_image(db, frame_id)

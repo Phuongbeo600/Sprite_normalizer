@@ -44,7 +44,7 @@ class TestImageGenerationErrors(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 429)
 
     def test_route_maps_typed_errors_and_releases_concurrency_slot(self):
-        from backend.core.load_control import ai_gen_concurrency
+        from backend.api.load_control import ai_gen_concurrency
         for error in (ImageGenUpstreamError('timeout', 504), ImageGenUpstreamError('network', 502), ImageGenRequestError('quota', 429)):
             before = ai_gen_concurrency.active_count
             with patch.object(ImageGenService, 'generate_images', side_effect=error):
@@ -86,7 +86,7 @@ class TestImageGenerationErrors(unittest.TestCase):
         import time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from backend.providers.image_gen.base import BaseImageGenProvider
-        from backend.core.load_control import ai_gen_concurrency
+        from backend.api.load_control import ai_gen_concurrency
 
         connected = threading.Event()
         class SlowHandler(BaseHTTPRequestHandler):
