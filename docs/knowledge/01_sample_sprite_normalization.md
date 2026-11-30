@@ -40,6 +40,33 @@ Cách chọn **Điểm neo (Anchor)**:
 - **Chính giữa (`Center`):** Đặt nhân vật vào đúng tâm khung hình, phù hợp cho vật phẩm, biểu tượng, đạn bay hoặc quái bay.
 - **Góc trên bên trái (`Top-Left`):** Gắn nhân vật sát góc trên trái, thường dùng cho thành phần giao diện (UI) hoặc ô gạch bản đồ.
 
+### Tại sao cần cắt sát khung và chuẩn hóa điểm neo trước khi đưa nhân vật vào game?
+
+**Câu hỏi tương tự:** Cắt viền thừa có cắt vào người nhân vật không? Làm chuẩn hóa điểm neo để làm gì? Tại sao nhân vật quay đầu trái phải bị giật?
+
+"Cắt viền thừa" (Alpha Trim) **chỉ cắt bỏ phần khoảng trống trong suốt dư thừa và bụi mờ xung quanh**, hoàn toàn **không cắt vào người nhân vật**, rồi dán lại nhân vật vào đúng vị trí chuẩn trên khung mới. Việc này giải quyết 4 lỗi phổ biến khi làm game 2D (như Godot 4):
+1. **Hết giật và nhảy lên xuống:** Chân nhân vật ở mọi khung hình đều đứng cố định tại đúng một điểm trên mặt đất.
+2. **Khớp hộp va chạm (Hitbox / Collision):** Nhân vật không bị đứng lệch so với tường hoặc va chạm ảo từ xa.
+3. **Lật hướng trái/phải mượt mà (Flip H):** Vì nhân vật nằm chính giữa trục ngang nên khi quay đầu không bị nhảy cóc sang vị trí khác.
+4. **Dễ ghép Sprite Sheet đồng đều:** Mọi khung hình có cùng kích thước chuẩn (ví dụ `64 × 64 px`), bỏ khoảng trống dư thừa và đưa vào game cắt lưới chính xác ngay.
+
+### "Chuẩn hóa & Điểm neo" có tự động thu nhỏ hay phóng to nhân vật không?
+
+**Câu hỏi tương tự:** Bỏ nhân vật nhỏ vào khung 64x64 nó có tự phóng to lên không? Chuẩn hóa điểm neo có resize nhân vật không?
+
+Chức năng này **chỉ tự thu nhỏ khi nhân vật lớn hơn khung đích**, và **không tự phóng to khi nhân vật nhỏ hơn khung**:
+- **Nếu nhân vật to hơn khung đích** (ví dụ nhân vật sau khi cắt viền là `100 × 128 px`, khung đích `64 × 64 px`): Hệ thống tự thu nhỏ giữ nguyên tỷ lệ xuống `50 × 64 px` bằng thuật toán giữ nét pixel (Nearest Neighbor) rồi dán vào khung `64 × 64 px`.
+- **Nếu nhân vật nhỏ hơn khung đích** (ví dụ nhân vật `32 × 40 px`, khung đích `64 × 64 px`): Hệ thống **giữ nguyên kích thước `32 × 40 px`** và chỉ thêm khoảng trống trong suốt xung quanh cho đủ `64 × 64 px`. Cách này tránh tình trạng tư thế ngồi/cúi bị phóng to bất thường làm lệch tỷ lệ cơ thể so với tư thế đứng.
+
+### "Chuẩn hóa & Điểm neo" khác gì với "Thu nhỏ ảnh" và "Hậu xử lý ảnh API tạo ảnh AI"?
+
+**Câu hỏi tương tự:** Chuẩn hóa điểm neo có giống xử lý ảnh gốc API tạo ảnh trả về không? Khi nào dùng Resize, khi nào dùng Chuẩn hóa điểm neo?
+
+Ba cơ chế này phục vụ các mục đích khác nhau:
+- **Thu nhỏ ảnh (Resize):** Chỉ ép kích thước toàn bộ bức ảnh hiện có (kể cả khoảng trống thừa), không cắt viền và không căn lại vị trí nhân vật.
+- **Chuẩn hóa & Điểm neo (tab Xử lý ảnh):** Dành cho **1 ảnh đơn** (đã có nền trong suốt) để tự cắt khoảng trống thừa, thu nhỏ nếu tràn khung và đặt nhân vật vào đúng điểm neo bạn chọn (`Bottom-Center`, `Center`, `Top-Left`). Không tách nền trắng hay ô cờ caro.
+- **Hậu xử lý ảnh gốc API trả về (tab Tạo ảnh AI):** Chạy **tự động** cho **cả tấm Sprite Sheet 3×5 (15 frame)** thô do AI sinh ra — bao gồm khôi phục lưới pixel thật, tự tách nền giả/ô cờ caro, đục hốc giữa hai chân, khử viền halo, dọn chấm rác, đồng bộ kích thước nhân vật cả 15 frame (bám theo ảnh mẫu nếu có), neo chân `Bottom-Center` rồi ghép lại thành sheet sạch.
+
 ### Làm sao so sánh ảnh trước và sau khi xử lý, và tải ảnh đơn về máy?
 
 **Câu hỏi tương tự:** Cách xem lại ảnh gốc sau khi chuẩn hóa? Làm thế nào để lưu ảnh đơn đã xử lý?
