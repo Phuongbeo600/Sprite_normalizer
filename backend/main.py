@@ -20,17 +20,21 @@ from pathlib import Path
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 # ========================================================
 # fastapi: Framework web API hiệu năng cao
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 # CORSMiddleware: Cấu hình cho phép kết nối chéo nguồn giữa React và FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+# FileResponse: Phục vụ tệp ảnh hình nền tĩnh lưu cố định trong backend/assets
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 # ========================================================
-# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API Routers & CSDL)
+# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API Routers, Đường dẫn & CSDL)
 # ========================================================
 # api_router: Bộ định tuyến chính gom các sub-router v1
 from backend.api import api_router
-# init_db: Hàm tự động khởi tạo và cập nhật bảng CSDL MySQL
+# app_paths: Phân giải thư mục gốc dự án và bản dựng frontend
+from backend.app_paths import get_bundle_root, get_frontend_dist_dir
+# init_db: Hàm tự động khởi tạo và cập nhật bảng CSDL MySQL/SQLite
 from backend.db import SessionLocal, init_db
 # OfflineChatRepository: Khôi phục các tin nhắn kẹt trạng thái `generating` sau khi khởi động lại server
 from backend.repositories.offline_chat_repository import OfflineChatRepository
@@ -38,6 +42,8 @@ from backend.repositories.offline_chat_repository import OfflineChatRepository
 # AiRuntimeManager: Giải phóng an toàn các mô hình RAG Offline (Qwen3.5-4B, BGE-M3) khi tắt máy chủ
 # Manager hiện quản lý cả Hunyuan, chỉ cần một lần dọn toàn bộ tiến trình.
 from backend.services.ai_runtime_manager import AiRuntimeManager
+# get_app_version: Đọc phiên bản ứng dụng thống nhất từ tệp VERSION
+from backend.version import get_app_version
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -72,21 +78,68 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Sprite Normalizer API",
     description="Backend FastAPI hỗ trợ chuẩn hóa Sprite cho Bài Tập Lớn Trí Tuệ Nhân Tạo (UET)",
-    version="2.0.0",
+    version=get_app_version(),
     lifespan=lifespan
 )
+
+def get_cors_config() -> dict:
+    """
+    Xác định cấu hình CORS phù hợp theo môi trường vận hành:
+    - Ưu tiên `CORS_ALLOW_ORIGINS` (phân cách bằng dấu phẩy) nếu được cấu hình tường minh.
+    - Chế độ Dev/Server: giữ nguyên chính sách mặc định hiện tại để không gián đoạn triển khai.
+    """
+    explicit = os.getenv("CORS_ALLOW_ORIGINS", "").strip()
+    if explicit:
+        origins = [item.strip() for item in explicit.split(",") if item.strip()]
+        return {
+            "allow_origins": origins,
+            "allow_credentials": True,
+            "allow_methods": ["*"],
+            "allow_headers": ["*"],
+        }
+
+    return {
+        "allow_origins": ["*"],
+        "allow_credentials": True,
+        "allow_methods": ["*"],# cho phép backend và frontend gửi endpoint qua lại với nhau
+        "allow_headers": ["*"],#Nhãn dán
+    }
+
 
 # Cấu hình CORS để frontend React kết nối thuận tiện
 app.add_middleware(
     CORSMiddleware,#Cho phép backend và frontend dù hai cổng khác nhau, và chính sách bảo mật nhưng vẫn gửi endponit qua lại được cho nhau
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],# cho phép backend và frontend gửi endpoint qua lại với nhau
-    allow_headers=["*"],#Nhãn dán
+    **get_cors_config(),
 )
 
 # Đăng ký các router từ api/
 app.include_router(api_router)
+
+
+@app.get("/api/assets/wallpaper", tags=["Root"])
+async def get_app_wallpaper():
+    """Phục vụ ảnh nền Pixel Art bên ngoài lâu đài (màn hình ngoài dự án)."""
+    wallpaper_path = get_bundle_root() / "backend" / "assets" / "wallpaper" / "atelier-castle.jpg"
+    if not wallpaper_path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nền hệ thống.")
+    return FileResponse(
+        wallpaper_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/api/assets/wallpaper/project", tags=["Root"])
+async def get_project_wallpaper():
+    """Phục vụ ảnh nền Pixel Art đại sảnh lâu đài khi người dùng mở vào bên trong một dự án."""
+    wallpaper_path = get_bundle_root() / "backend" / "assets" / "wallpaper" / "atelier-hall.jpg"
+    if not wallpaper_path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nền dự án.")
+    return FileResponse(
+        wallpaper_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/health", tags=["Root"])
@@ -99,8 +152,8 @@ async def root():
     }
 
 
-# Phục vụ bản dựng React sau các tuyến API khi chạy trong container.
-frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+# Phục vụ bản dựng React sau các tuyến API khi chạy trong container hoặc bản đóng gói Desktop.
+frontend_dist = get_frontend_dist_dir()
 if (frontend_dist / "index.html").is_file():
     app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 else:
@@ -110,6 +163,7 @@ else:
 def get_uvicorn_config() -> dict:
     """
     Xác định bộ thông số cấu hình tối ưu cho máy chủ ASGI Uvicorn:
+    - Chế độ Desktop: khóa lắng nghe trên `127.0.0.1`, chạy 1 worker ổn định, tắt reload.
     - Phân tách rõ ràng giữa môi trường Development (Đơn tiến trình, reload=True)
       và Production (Đa tiến trình Multi-Worker, reload=False, kiểm soát kết nối).
     - Hỗ trợ cấu hình số lượng Worker linh hoạt thông qua biến môi trường UVICORN_WORKERS hoặc WEB_CONCURRENCY.
@@ -117,12 +171,13 @@ def get_uvicorn_config() -> dict:
     
     @returns {dict} Từ điển chứa các đối số truyền vào uvicorn.run().
     """
+    port = int(os.getenv("UVICORN_PORT", "8000"))
+
     app_env = os.getenv("APP_ENV", "development").lower().strip()
     is_prod = app_env in ("production", "prod")
 
     # Cấu hình địa chỉ mạng và cổng lắng nghe
     host = os.getenv("UVICORN_HOST", "0.0.0.0" if is_prod else "127.0.0.1")
-    port = int(os.getenv("UVICORN_PORT", "8000"))
 
     if is_prod:
         # Số Worker tối ưu: Mặc định 2 workers (đảm bảo an toàn RAM khi nạp mô hình dịch thuật và trần kết nối MySQL)

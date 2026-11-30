@@ -23,6 +23,8 @@ import requests
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Runtime Manager, RAG Facade & Repository)
 # ========================================================
+from backend.providers.base import AiProviderError
+from backend.providers.groq_translation_provider import GroqTranslationProvider
 from backend.repositories.offline_chat_repository import OfflineChatRepository
 from backend.services.ai_runtime_manager import AiRuntimeManager
 from backend.services.local_ai_execution import check_cancelled
@@ -37,10 +39,14 @@ from backend.services.offline_chat.rag.retriever import (
 # ========================================================
 # 4. CẤU HÌNH & HẰNG SỐ HỆ THỐNG (Token Budget & System Prompt)
 # ========================================================
+from backend.config.translation_config import get_online_chat_config
+
 logger = logging.getLogger(__name__)
 
 STREAM_TIMEOUT_SECONDS = float(os.getenv("OFFLINE_CHAT_STREAM_TIMEOUT", "120"))
 MAX_COMPLETION_TOKENS = int(os.getenv("OFFLINE_CHAT_MAX_TOKENS", "512"))
+ONLINE_MAX_COMPLETION_TOKENS = int(os.getenv("ONLINE_CHAT_MAX_TOKENS", "1024"))
+_CF_ACCOUNT_ID_RE = re.compile(r"^[a-fA-F0-9]{32}$")
 # Ngưỡng ký tự an toàn (~3300 tokens cho ngữ cảnh đầu vào trong tổng cửa sổ 4096 tokens của Qwen3.5-4B)
 TOTAL_PROMPT_CHAR_BUDGET = int(os.getenv("OFFLINE_CHAT_CHAR_BUDGET", "9200"))
 REF_DOCS_CHAR_BUDGET = int(os.getenv("OFFLINE_CHAT_DOCS_CHAR_BUDGET", "4400"))
@@ -174,9 +180,19 @@ class OfflineChatService:
         self,
         rag_service: Optional[OfflineRagService] = None,
         repo: Optional[OfflineChatRepository] = None,
+        *,
+        mode: str = "local",
     ) -> None:
-        self.rag_service = rag_service or OfflineRagService()
+        self.mode = "online" if mode == "online" else "local"
+        self.rag_service = rag_service or (OfflineRagService.for_online() if self.mode == "online" else OfflineRagService())
         self.repo = repo or OfflineChatRepository()
+
+    @classmethod
+    def for_mode(cls, mode: str) -> "OfflineChatService":
+        """Khởi tạo service cho đúng chế độ AI (`online` hoặc `local`) mà không tạo pipeline trùng lặp."""
+        if mode == "online":
+            return cls(rag_service=OfflineRagService.for_online(), mode="online")
+        return cls(mode="local")
 
     def list_sessions(self, db: Any, user_id: int, limit: int = 50, offset: int = 0) -> Dict[str, Any]:
         """Lấy danh sách các cuộc trò chuyện thuộc quyền sở hữu của `user_id`."""
@@ -246,11 +262,44 @@ class OfflineChatService:
         runtime = AiRuntimeManager.get_all_status()
         knowledge = self.rag_service.get_knowledge_status()
         return {
+            "mode": "local",
             "runtime": runtime,
             "knowledge": knowledge,
             "retrieval_config": {
                 "top_k": DEFAULT_TOP_K,
                 "similarity_threshold": DEFAULT_SIMILARITY_THRESHOLD,
+            },
+        }
+
+    def get_online_status(self) -> Dict[str, Any]:
+        """Trả trạng thái cấu hình API Online (Groq + Cloudflare) và kho tri thức RAG Online, không chạm Local."""
+        cfg = get_online_chat_config()
+        groq_ok = bool(cfg["groq_api_key"])
+        cf_token_ok = bool(cfg["cloudflare_api_token"])
+        cf_account_ok = bool(_CF_ACCOUNT_ID_RE.match(str(cfg["cloudflare_account_id"])))
+        missing: List[str] = []
+        if not groq_ok:
+            missing.append("GROQ_API_KEY")
+        if not cf_token_ok:
+            missing.append("CLOUDFLARE_API_TOKEN")
+        if not cf_account_ok:
+            missing.append("CLOUDFLARE_ACCOUNT_ID")
+        return {
+            "mode": "online",
+            "online_api": {
+                "ready": groq_ok and cf_token_ok and cf_account_ok,
+                "groq_configured": groq_ok,
+                "groq_model": cfg["groq_model"],
+                "cloudflare_configured": cf_token_ok and cf_account_ok,
+                "cloudflare_token_configured": cf_token_ok,
+                "cloudflare_account_configured": cf_account_ok,
+                "cloudflare_model": cfg["cloudflare_model"],
+                "missing_items": missing,
+            },
+            "knowledge": self.rag_service.get_knowledge_status(),
+            "retrieval_config": {
+                "top_k": cfg["top_k"],
+                "similarity_threshold": cfg["similarity_threshold"],
             },
         }
 
@@ -280,12 +329,19 @@ class OfflineChatService:
         clean_query = (query or "").strip()
         if not clean_query:
             raise ValueError("Vui lòng nhập câu hỏi trước khi gửi tới Chatbot Offline.")
+        if self.mode == "online":
+            cfg = get_online_chat_config()
+            default_k = int(cfg["top_k"])
+            default_threshold = float(cfg["similarity_threshold"])
+        else:
+            default_k = DEFAULT_TOP_K
+            default_threshold = DEFAULT_SIMILARITY_THRESHOLD
         return self.rag_service.retrieve_context(
             query=clean_query,
             history=history,
-            top_k=top_k if top_k is not None else DEFAULT_TOP_K,
+            top_k=top_k if top_k is not None else default_k,
             similarity_threshold=(
-                similarity_threshold if similarity_threshold is not None else DEFAULT_SIMILARITY_THRESHOLD
+                similarity_threshold if similarity_threshold is not None else default_threshold
             ),
         )
 
@@ -317,6 +373,36 @@ class OfflineChatService:
             {"role": "user", "content": user_turn},
         ]
         return messages, used_chunks
+
+    @staticmethod
+    def stream_online_llm_answer(messages: List[Dict[str, str]]) -> Generator[str, None, None]:
+        """Phát luồng câu trả lời qua Groq API (openai/gpt-oss-120b), bỏ reasoning và không khởi tạo Local."""
+        cfg = get_online_chat_config()
+        provider = GroqTranslationProvider(
+            str(cfg["groq_api_key"]),
+            model=str(cfg["groq_model"]),
+            base_url=str(cfg["groq_base_url"]),
+        )
+
+        def _run_online() -> Generator[str, None, None]:
+            check_cancelled()
+            raw = provider.stream_chat(
+                messages,
+                max_completion_tokens=ONLINE_MAX_COMPLETION_TOKENS,
+                temperature=0.25,
+            )
+            emitted = False
+            try:
+                for text in _strip_think_tags(raw):
+                    check_cancelled()
+                    emitted = True
+                    yield text
+                if not emitted:
+                    raise AiProviderError("Groq không trả về nội dung phản hồi. Vui lòng thử lại.", 502, "groq")
+            finally:
+                raw.close()
+
+        return _run_online()
 
     @staticmethod
     def stream_llm_answer(messages: List[Dict[str, str]]) -> Generator[str, None, None]:

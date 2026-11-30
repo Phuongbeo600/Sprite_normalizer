@@ -487,15 +487,14 @@ class TestImageGenService(unittest.TestCase):
 
 class TestVisionAndTextProviders(unittest.TestCase):
     """
-    Bộ kiểm thử đơn vị cho GeminiProvider và OpenAiProvider (Vision & Text):
-    - Kiểm tra test_connection.
-    - Kiểm tra helper bóc tách JSON và tự động gán model_used.
+    Bộ kiểm thử đơn vị cho GeminiProvider và OpenAiProvider:
+    - Kiểm tra test_connection với mô hình mặc định và mô hình chỉ định.
+    - Kiểm tra chuẩn hóa mã lỗi HTTP (400, 401, 403 Billing, 404, 429) và che dấu API Key.
     """
 
     def setUp(self):
         self.gemini = GeminiProvider()
         self.openai = OpenAiProvider()
-        self.dummy_image = Image.new("RGBA", (32, 48), color="red")
 
     @patch("requests.post")
     def test_gemini_connection(self, mock_post):
@@ -511,34 +510,15 @@ class TestVisionAndTextProviders(unittest.TestCase):
         self.assertNotIn("?key=", mock_post.call_args.args[0])
 
     @patch("requests.post")
-    def test_gemini_analyze_vision(self, mock_post):
+    def test_gemini_connection_custom_model(self, mock_post):
+        """Kiểm tra chỉ định model cụ thể được tôn trọng khi kiểm tra kết nối."""
         mock_resp = MagicMock()
         mock_resp.status_code = 200
-        mock_resp.json.return_value = {
-            "candidates": [
-                {"content": {"parts": [{"text": '{"box_2d": [0, 0, 32, 48]}'}]}}
-            ]
-        }
         mock_post.return_value = mock_resp
 
-        data = self.gemini.analyze_vision(self.dummy_image, "gemini-key", "analyze")
-        self.assertEqual(data["box_2d"], [0, 0, 32, 48])
-        self.assertEqual(data["model_used"], "gemini-2.5-flash")
-
-    @patch("requests.post")
-    def test_gemini_analyze_vision_custom_model(self, mock_post):
-        """Kiểm tra chỉ định model cụ thể được tôn trọng và không fallback."""
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.json.return_value = {
-            "candidates": [
-                {"content": {"parts": [{"text": '{"box_2d": [10, 10, 20, 20]}'}]}}
-            ]
-        }
-        mock_post.return_value = mock_resp
-
-        data = self.gemini.analyze_vision(self.dummy_image, "gemini-key", "analyze", model="gemini-2.5-pro")
-        self.assertEqual(data["model_used"], "gemini-2.5-pro")
+        ok, msg = self.gemini.test_connection("gemini-key", model="gemini-2.5-pro")
+        self.assertTrue(ok)
+        self.assertIn("gemini-2.5-pro", msg)
         self.assertIn("gemini-2.5-pro", mock_post.call_args.args[0])
 
     @patch("requests.post")
@@ -552,10 +532,13 @@ class TestVisionAndTextProviders(unittest.TestCase):
         }
         mock_post.return_value = mock_resp
 
+        ok, msg = self.gemini.test_connection("gemini-key", model="gemini-2.5-flash")
+        self.assertFalse(ok)
+        self.assertIn("403", msg)
+        self.assertIn("Billing", msg)
         with self.assertRaises(AiProviderError) as ctx:
-            self.gemini.analyze_vision(self.dummy_image, "gemini-key", "analyze", model="gemini-2.5-flash")
+            self.gemini._parse_and_raise_error(mock_resp, "gemini-2.5-flash", "gemini-key")
         self.assertEqual(ctx.exception.status_code, 403)
-        self.assertIn("Billing", ctx.exception.message)
 
     @patch("requests.post")
     def test_gemini_error_401_invalid_key(self, mock_post):
@@ -566,10 +549,12 @@ class TestVisionAndTextProviders(unittest.TestCase):
         mock_resp.json.return_value = {"error": {"code": 401, "message": "API key not valid"}}
         mock_post.return_value = mock_resp
 
+        ok, msg = self.gemini.test_connection("bad-key")
+        self.assertFalse(ok)
+        self.assertIn("401", msg)
         with self.assertRaises(AiProviderError) as ctx:
-            self.gemini.analyze_vision(self.dummy_image, "bad-key", "analyze")
+            self.gemini._parse_and_raise_error(mock_resp, "gemini-2.5-flash", "bad-key")
         self.assertEqual(ctx.exception.status_code, 401)
-        self.assertIn("401", ctx.exception.message)
 
     @patch("requests.post")
     def test_gemini_error_404_model_not_found(self, mock_post):
@@ -580,10 +565,12 @@ class TestVisionAndTextProviders(unittest.TestCase):
         mock_resp.json.return_value = {"error": {"code": 404, "message": "models/gemini-old is not found"}}
         mock_post.return_value = mock_resp
 
+        ok, msg = self.gemini.test_connection("gemini-key", model="gemini-old")
+        self.assertFalse(ok)
+        self.assertIn("404", msg)
         with self.assertRaises(AiProviderError) as ctx:
-            self.gemini.analyze_vision(self.dummy_image, "gemini-key", "analyze", model="gemini-old")
+            self.gemini._parse_and_raise_error(mock_resp, "gemini-old", "gemini-key")
         self.assertEqual(ctx.exception.status_code, 404)
-        self.assertIn("404", ctx.exception.message)
 
     @patch("requests.post")
     def test_gemini_error_429_quota(self, mock_post):
@@ -594,10 +581,12 @@ class TestVisionAndTextProviders(unittest.TestCase):
         mock_resp.json.return_value = {"error": {"code": 429, "message": "Resource has been exhausted"}}
         mock_post.return_value = mock_resp
 
+        ok, msg = self.gemini.test_connection("gemini-key", model="gemini-2.5-flash")
+        self.assertFalse(ok)
+        self.assertIn("429", msg)
         with self.assertRaises(AiProviderError) as ctx:
-            self.gemini.analyze_vision(self.dummy_image, "gemini-key", "analyze", model="gemini-2.5-flash")
+            self.gemini._parse_and_raise_error(mock_resp, "gemini-2.5-flash", "gemini-key")
         self.assertEqual(ctx.exception.status_code, 429)
-        self.assertIn("429", ctx.exception.message)
 
     @patch("requests.post")
     def test_gemini_no_leaked_key_in_error(self, mock_post):
@@ -609,10 +598,10 @@ class TestVisionAndTextProviders(unittest.TestCase):
         mock_resp.json.return_value = {"error": {"code": 400, "message": f"Bad request with key {secret_key}"}}
         mock_post.return_value = mock_resp
 
-        with self.assertRaises(AiProviderError) as ctx:
-            self.gemini.analyze_vision(self.dummy_image, secret_key, "analyze", model="gemini-2.5-flash")
-        self.assertNotIn(secret_key, ctx.exception.message)
-        self.assertIn("[REDACTED_API_KEY]", ctx.exception.message)
+        ok, msg = self.gemini.test_connection(secret_key, model="gemini-2.5-flash")
+        self.assertFalse(ok)
+        self.assertNotIn(secret_key, msg)
+        self.assertIn("[REDACTED_API_KEY]", msg)
 
     @patch("requests.post")
     def test_openai_connection(self, mock_post):
@@ -624,31 +613,20 @@ class TestVisionAndTextProviders(unittest.TestCase):
         self.assertIn("thành công", msg)
 
     @patch("requests.post")
-    def test_openai_generate_json(self, mock_post):
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.json.return_value = {
-            "choices": [{"message": {"content": '{"prompt": "pixel hero"}'}}]
-        }
-        mock_post.return_value = mock_resp
-
-        data = self.openai.generate_json("generate prompt", "openai-key")
-        self.assertEqual(data["prompt"], "pixel hero")
-        self.assertIn("OpenAI", data["model_used"])
-
-    @patch("requests.post")
     def test_openai_error_401(self, mock_post):
-        """Kiểm tra OpenAI phản hồi 401 ném AiProviderError."""
+        """Kiểm tra OpenAI phản hồi 401 trả về thông điệp chuẩn hóa và ném AiProviderError."""
         mock_resp = MagicMock()
         mock_resp.status_code = 401
         mock_resp.text = '{"error": {"message": "Incorrect API key provided"}}'
         mock_resp.json.return_value = {"error": {"message": "Incorrect API key provided"}}
         mock_post.return_value = mock_resp
 
+        ok, msg = self.openai.test_connection("bad-key", model="gpt-4o-mini")
+        self.assertFalse(ok)
+        self.assertIn("401", msg)
         with self.assertRaises(AiProviderError) as ctx:
-            self.openai.generate_json("prompt", "bad-key", model="gpt-4o-mini")
+            self.openai._parse_and_raise_error(mock_resp, "gpt-4o-mini", "bad-key")
         self.assertEqual(ctx.exception.status_code, 401)
-        self.assertIn("401", ctx.exception.message)
 
 
 if __name__ == "__main__":

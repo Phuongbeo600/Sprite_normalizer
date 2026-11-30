@@ -1,7 +1,7 @@
 // ========================================================
 // 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý trạng thái)
 // ========================================================
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
@@ -12,38 +12,51 @@ import { useState } from 'react';
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API dịch thuật offline Backend)
 // ========================================================
 import { requestTranslatePrompt } from './imageGenerationApi';
+import { useAiMode } from '../ai-settings/useAiMode';
 
 // ========================================================
-// 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH (Bộ đệm RAM dùng chung & nhận diện tiếng Việt)
+// 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH (Hai bộ đệm RAM tách biệt cho Local và Online)
 // ========================================================
 export const VIETNAMESE_CHAR_PATTERN = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
-const MAX_LOCAL_TRANSLATION_CACHE = 256;
-// Bộ đệm RAM dùng chung giữa ô Prompt chính và hộp Gợi ý AI Local (giữ bản gốc & bản dịch 2 chiều)
-const sharedTranslationCache = new Map();
+const MAX_TRANSLATION_CACHE_ENTRIES = 256;
+// Hai bộ đệm RAM hoàn toàn tách biệt: Local (Argos) không bao giờ dùng chung dữ liệu với Online (Groq)
+const localTranslationCache = new Map();
+const onlineTranslationCache = new Map();
 
-/** Lưu cặp dịch vào bộ đệm RAM dùng chung theo giới hạn kích thước cố định. */
-function saveSharedCacheEntry(key, value) {
-  if (sharedTranslationCache.has(key)) sharedTranslationCache.delete(key);
-  if (sharedTranslationCache.size >= MAX_LOCAL_TRANSLATION_CACHE) {
-    const oldestKey = sharedTranslationCache.keys().next().value;
-    sharedTranslationCache.delete(oldestKey);
+/** Trả về đúng Map bộ đệm RAM theo chế độ AI hiện tại ('online' hoặc 'local'). */
+function getCacheStoreForMode(mode) {
+  return mode === 'online' ? onlineTranslationCache : localTranslationCache;
+}
+
+/** Lưu cặp dịch vào đúng bộ đệm RAM của chế độ tương ứng theo giới hạn LRU cố định. */
+function saveCacheEntry(cacheStore, key, value) {
+  if (cacheStore.has(key)) cacheStore.delete(key);
+  if (cacheStore.size >= MAX_TRANSLATION_CACHE_ENTRIES) {
+    const oldestKey = cacheStore.keys().next().value;
+    cacheStore.delete(oldestKey);
   }
-  sharedTranslationCache.set(key, value);
+  cacheStore.set(key, value);
 }
 
 /**
  * Ưu tiên lấy bản tiếng Anh đã lưu trong RAM nếu văn bản hiện tại đang là tiếng Việt.
- * Giúp giao diện giữ nguyên ngôn ngữ người dùng đang xem mà vẫn gửi bản tiếng Anh vào template.
+ * Tách biệt hoàn toàn kho lưu tạm giữa chế độ Online (Groq) và Local (Argos).
  *
  * @param {string} text Văn bản hiện có trong ô Prompt.
- * @returns {string} Bản tiếng Anh từ RAM (nếu đã từng dịch), hoặc nguyên bản để Backend tự xử lý.
+ * @param {string|number} projectId Mã dự án hiện tại.
+ * @param {'online'|'local'} [mode='local'] Chế độ AI đang kích hoạt.
+ * @returns {string} Bản tiếng Anh từ RAM tương ứng với chế độ, hoặc nguyên bản để Backend tự xử lý.
  */
-export function resolveEnglishPromptFromCache(text) {
+export function resolveEnglishPromptFromCache(text, projectId, mode = 'local') {
   const cleanText = (text || '').trim();
-  if (!cleanText || !VIETNAMESE_CHAR_PATTERN.test(cleanText)) {
+  if ((mode !== 'local' && mode !== 'online') || !cleanText || !VIETNAMESE_CHAR_PATTERN.test(cleanText)) {
     return cleanText;
   }
-  return sharedTranslationCache.get(`vi->en:${cleanText}`) || cleanText;
+  const store = getCacheStoreForMode(mode);
+  const lookupText = mode === 'online' ? text : cleanText;
+  return store.get(`${projectId || 'none'}:vi->en:${lookupText}`)
+    || store.get(`${projectId || 'none'}:vi->en:${cleanText}`)
+    || cleanText;
 }
 
 /**
@@ -58,9 +71,18 @@ export function useBidirectionalTranslation({
   onTextChange,
   defaultTargetLang = 'en',
   onError,
+  projectId,
 }) {
+  const { mode, loading } = useAiMode();
   const [targetLang, setTargetLang] = useState(defaultTargetLang);
   const [translatingDirection, setTranslatingDirection] = useState('');
+  const controllerRef = useRef(null);
+  useEffect(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setTranslatingDirection('');
+    return () => controllerRef.current?.abort();
+  }, [mode, projectId]);
 
   /** Đổi hướng dịch tiếp theo của nút (ví dụ 'en' hoặc 'vi'). */
   const resetTargetLang = (nextLang = defaultTargetLang) => {
@@ -71,12 +93,18 @@ export function useBidirectionalTranslation({
   const handleToggleTranslate = async () => {
     const cleanText = (text || '').trim();
     if (!cleanText || translatingDirection) return;
+    // Kiểm tra trước cache để Online không dùng nhầm kết quả dịch Local đã lưu.
+    if (loading || !mode) { onError?.('Chưa đọc được chế độ AI. Vui lòng tải lại cấu hình.'); return; }
+    if (controllerRef.current) return;
 
     const currentTarget = targetLang;
     const sourceLang = currentTarget === 'en' ? 'vi' : 'en';
     const nextTarget = sourceLang;
-    const cacheKey = `${sourceLang}->${currentTarget}:${cleanText}`;
-    const cached = sharedTranslationCache.get(cacheKey);
+    // Tách biệt hoàn toàn 2 kho đệm: Online chỉ đọc/ghi onlineTranslationCache, Local chỉ đọc/ghi localTranslationCache
+    const cacheStore = getCacheStoreForMode(mode);
+    const cacheText = mode === 'online' ? text : cleanText;
+    const cacheKey = `${projectId || 'none'}:${sourceLang}->${currentTarget}:${cacheText}`;
+    const cached = cacheStore.get(cacheKey);
 
     if (cached) {
       onTextChange(cached);
@@ -86,25 +114,32 @@ export function useBidirectionalTranslation({
     }
 
     setTranslatingDirection(`${sourceLang}->${currentTarget}`);
+    const controller = new AbortController();
+    controllerRef.current = controller;
     onError?.('');
     try {
       const data = await requestTranslatePrompt({
-        text: cleanText,
+        text: mode === 'online' ? text : cleanText,
         sourceLang,
         targetLang: currentTarget,
-      });
-      const translated = (data?.translated_text || '').trim();
-      if (!translated) {
+      }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const translated = mode === 'online' ? (data?.translated_text || '') : (data?.translated_text || '').trim();
+      if (!translated.trim()) {
         throw new Error('Không nhận được kết quả dịch hợp lệ.');
       }
-      saveSharedCacheEntry(cacheKey, translated);
-      saveSharedCacheEntry(`${currentTarget}->${sourceLang}:${translated}`, cleanText);
+      // Lưu song song cả 2 chiều vào đúng bộ đệm của chế độ đang dùng (giữ nguyên văn bản gốc ban đầu)
+      saveCacheEntry(cacheStore, cacheKey, translated);
+      saveCacheEntry(cacheStore, `${projectId || 'none'}:${currentTarget}->${sourceLang}:${translated}`, cacheText);
       onTextChange(translated);
       setTargetLang(nextTarget);
     } catch (err) {
-      onError?.(err.message || 'Không thể dịch nội dung lúc này.');
+      if (!controller.signal.aborted) onError?.(err.message || 'Không thể dịch nội dung lúc này.');
     } finally {
-      setTranslatingDirection('');
+      if (controllerRef.current === controller) {
+        setTranslatingDirection('');
+        controllerRef.current = null;
+      }
     }
   };
 

@@ -22,6 +22,8 @@ import { useOfflineChat } from './useOfflineChat';
 import { useChatViewport } from './useChatViewport';
 
 import OfflineChatComposer from './OfflineChatComposer';
+import { useAiMode } from '../ai-settings/useAiMode';
+import AiModeNotice from '../ai-settings/AiModeNotice';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -38,6 +40,7 @@ const OfflineChatMessages = lazy(() => import('./OfflineChatMessages'));
  * @returns {React.ReactElement} Nút bong bóng Trợ Lý AI và cửa sổ nổi RAG Offline.
  */
 export default function OfflineChatWidget() {
+  const { mode } = useAiMode();
   const {
     statusData,
     modelActionBusy,
@@ -82,13 +85,19 @@ export default function OfflineChatWidget() {
   const slots = statusData?.runtime?.slots || {};
   const memory = statusData?.runtime?.memory || null;
   const knowledge = statusData?.knowledge || null;
+  const onlineApi = statusData?.online_api || null;
   const qwenSlot = slots.qwen_chat || {};
   const bgeSlot = slots.bge_m3_embedding || {};
   const effectiveQwenSlot = modelActionBusy === 'starting' ? { ...qwenSlot, status: 'loading' } : qwenSlot;
   const isKnowledgeEmpty = Boolean(knowledge && knowledge.doc_count === 0);
+  const isMissingRagModels = Boolean(
+    mode === 'local' && statusData && (qwenSlot.model_exists === false || bgeSlot.model_exists === false)
+  );
+  const isOnlineMissingConfig = Boolean(mode === 'online' && onlineApi && !onlineApi.ready);
 
-  const fabDotClass =
-    effectiveQwenSlot.status === 'ready'
+  const fabDotClass = mode === 'online'
+    ? (isStreaming ? 'is-loading' : (onlineApi ? (onlineApi.ready ? 'is-ready' : 'is-error') : ''))
+    : effectiveQwenSlot.status === 'ready'
       ? 'is-ready'
       : effectiveQwenSlot.status === 'loading'
         ? 'is-loading'
@@ -103,7 +112,7 @@ export default function OfflineChatWidget() {
           type="button"
           className="atelier-offline-fab"
           onClick={() => setIsOpen(true)}
-          title="Mở Trợ Lý AI (RAG Offline)"
+          title={`Mở Trợ Lý AI (${mode === 'local' ? 'Local' : 'Online API'})`}
         >
           <span className={`atelier-offline-fab-dot ${fabDotClass}`} />
           <Cpu size={18} />
@@ -115,7 +124,7 @@ export default function OfflineChatWidget() {
       <div
         className={`atelier-offline-widget-window ${isExpanded ? 'expanded' : ''}`}
         hidden={!isOpen}
-        aria-label="Trợ Lý AI RAG Offline"
+        aria-label="Trợ Lý AI"
         role="region"
       >
         {/* Thanh tiêu đề 1 hàng gọn nhẹ, giữ đủ nút bật/tắt model, chỉ mục và phóng to */}
@@ -127,7 +136,15 @@ export default function OfflineChatWidget() {
             <div className="atelier-offline-title-text">
               <h4>Trợ Lý AI</h4>
               <div className="atelier-offline-subtitle-row">
-                <OfflineModelStatusPill slot={effectiveQwenSlot} />
+                {mode === 'local' ? (
+                  <OfflineModelStatusPill slot={effectiveQwenSlot} />
+                ) : mode === 'online' ? (
+                  <span className={`atelier-offline-pill ${onlineApi ? (onlineApi.ready ? 'is-ready' : 'is-error') : ''}`}>
+                    {onlineApi ? (onlineApi.ready ? 'Online · Sẵn sàng' : 'Online · Thiếu cấu hình') : 'Online API'}
+                  </span>
+                ) : (
+                  <span className="atelier-offline-mini-meta">Đang đọc chế độ AI</span>
+                )}
                 {knowledge && (
                   <span className="atelier-offline-mini-meta">
                     {knowledge.doc_count} tệp · {knowledge.chunk_count} đoạn
@@ -169,10 +186,12 @@ export default function OfflineChatWidget() {
             <button
               type="button"
               className={`atelier-offline-icon-btn ${showInspector ? 'is-active' : ''}`}
+              hidden={!mode}
+              style={!mode ? { display: 'none' } : undefined}
               onClick={() => setShowInspector((prev) => !prev)}
-              aria-label="Thông tin và điều khiển model"
+              aria-label={mode === 'online' ? 'Trạng thái API Online và kho tri thức' : 'Thông tin và điều khiển model'}
               aria-expanded={showInspector}
-              title="Xem chi tiết model, RAM và điều khiển nâng cao"
+              title={mode === 'online' ? 'Xem trạng thái API Online và đồng bộ tài liệu' : 'Xem chi tiết model, RAM và điều khiển nâng cao'}
             >
               <Sliders size={14} />
             </button>
@@ -223,9 +242,58 @@ export default function OfflineChatWidget() {
         )}
 
         <div className="atelier-offline-main">
-        {/* Ngăn kéo thông số model, RAM và thao tác đầy đủ (mặc định thu gọn) */}
-        {showInspector && (
+        {!mode && <AiModeNotice />}
+        {isOnlineMissingConfig && (
+          <div className="atelier-offline-banner is-warning" role="status">
+            <span>
+              Chế độ Online đang thiếu cấu hình trong <code>.env</code>:{' '}
+              <strong>{(onlineApi.missing_items || []).join(', ')}</strong>.
+            </span>
+          </div>
+        )}
+        {/* Thông báo thân thiện kèm nút chuyển tới Quản lý AI Local khi chưa tải gói Chatbot RAG */}
+        {isMissingRagModels && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 14px',
+              background: 'rgba(245, 158, 11, 0.12)',
+              borderBottom: '1px solid rgba(245, 158, 11, 0.3)',
+              fontSize: '0.78rem',
+              color: '#fcd34d',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>Chưa cài đặt gói model Chatbot RAG Offline trên máy này.</span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                window.dispatchEvent(new CustomEvent('sprite:open-model-manager'));
+              }}
+              style={{
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: '#9333ea',
+                color: '#ffffff',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Mở Quản lý AI Local ➔
+            </button>
+          </div>
+        )}
+        {/* Ngăn kéo thông số API Online hoặc model Local (mặc định thu gọn) */}
+        {showInspector && mode && (
           <OfflineInspectorDrawer
+            aiMode={mode}
+            onlineApi={onlineApi}
             effectiveQwenSlot={effectiveQwenSlot}
             qwenSlot={qwenSlot}
             bgeSlot={bgeSlot}

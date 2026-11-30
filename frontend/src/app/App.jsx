@@ -1,7 +1,7 @@
 // ========================================================
 // 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý component & trạng thái)
 // ========================================================
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
@@ -33,9 +33,11 @@ import HelpCenter from '../features/help/HelpCenter';
 // OfflineChatWidget: Trợ lý AI RAG Offline dạng cửa sổ nổi ở góc dưới phải (Qwen3.5-4B & BGE-M3)
 import OfflineChatWidget from '../features/offline-chat/OfflineChatWidget';
 import { useAuthSession } from '../features/authentication/useAuthSession';
+import AiModeProvider from '../features/ai-settings/AiModeProvider';
 
 // Đọc trạng thái cấu hình AI khi mở dự án.
-import { getProjectApiConfig } from '../shared/api/projectApiConfig';
+import { useProjectTransition } from '../features/projects/useProjectTransition';
+import ProjectTransition from '../features/projects/ProjectTransition';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -86,6 +88,26 @@ export default function App() {
   const [isAiEnabled, setIsAiEnabled] = useState(true);
   // Trạng thái hiển thị modal hồ sơ cá nhân
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const { transition, openProject, cancelTransition } = useProjectTransition({
+    userId: currentUser?.id,
+    onReady: (project, aiEnabled) => {
+      setIsAiEnabled(aiEnabled);
+      setCurrentProject(project);
+      setActiveTab('analysis');
+      setLoadedPresetData(null);
+    },
+  });
+
+  // Cho phép bất kỳ tính năng AI Local nào điều hướng nhanh tới màn hình Quản lý AI Local khi thiếu model
+  useEffect(() => {
+    const handleOpenModelManager = () => {
+      cancelTransition();
+      setCurrentProject(null);
+      setActiveTab('settings');
+    };
+    window.addEventListener('sprite:open-model-manager', handleOpenModelManager);
+    return () => window.removeEventListener('sprite:open-model-manager', handleOpenModelManager);
+  }, [cancelTransition]);
 
   /**
    * Cập nhật thông tin tài khoản người dùng sau khi chỉnh sửa thành công từ ProfileModal.
@@ -158,29 +180,15 @@ export default function App() {
    * @param {Object} project Dự án được chọn.
    */
   const handleOpenProject = (project) => {
-    setCurrentProject(project);
-    setActiveTab('analysis');
-    setLoadedPresetData(null);
-
     // Đọc trạng thái cấu hình AI của dự án từ MySQL
-    if (project?.id) {
-      getProjectApiConfig(project.id)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((resJson) => {
-          if (resJson?.data) {
-            setIsAiEnabled(resJson.data.ai_enabled !== false);
-          }
-        })
-        .catch(() => {
-          setIsAiEnabled(true);
-        });
-    }
+    openProject(project);
   };
 
   /**
    * Đóng dự án đang mở và quay lại danh sách dự án.
    */
   const handleCloseProject = () => {
+    cancelTransition();
     setCurrentProject(null);
     setActiveTab('projects');
     setLoadedPresetData(null);
@@ -214,6 +222,7 @@ export default function App() {
    * Thực hiện đăng xuất tài khoản sau khi người dùng bấm xác nhận trên hộp thoại nổi.
    */
   const handleConfirmLogout = () => {
+    cancelTransition();
     setShowLogoutConfirm(false);
 
     logoutUser();
@@ -253,7 +262,9 @@ export default function App() {
   }
 
   return (
-    <div className="app-layout atelier-app-layout">
+    <AiModeProvider key={currentUser.id}>
+    <>
+    <div className={`app-layout atelier-app-layout${currentProject ? ' is-in-project' : ''}`} inert={transition ? '' : undefined} aria-hidden={transition ? true : undefined}>
       {/* 1. Sidebar Cột Trái Cố Định */}
       <Sidebar
         activeTab={activeTab}
@@ -266,7 +277,7 @@ export default function App() {
       />
 
       {/* 2. Vùng Hiển Thị Nội Dung Chính (Có hình nền Hiệp sĩ & Lâu đài Gothic) */}
-      <main className="main-content-viewport">
+      <main className="main-content-viewport" tabIndex={-1}>
         {/* Nếu là Quản trị viên (Admin): Chỉ hiển thị duy nhất màn hình Quản trị Tài khoản người dùng */}
         {currentUser?.role === 'admin' ? (
           <AdminUsers currentUser={currentUser} />
@@ -349,5 +360,8 @@ export default function App() {
       {/* 5. Trợ lý AI Chatbot RAG Offline dạng cửa sổ nổi */}
       <OfflineChatWidget />
     </div>
+    <ProjectTransition transition={transition} onCancel={handleCloseProject} />
+    </>
+    </AiModeProvider>
   );
 }

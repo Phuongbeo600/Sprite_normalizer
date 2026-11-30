@@ -6,21 +6,19 @@ import React from 'react';
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 // ========================================================
-// lucide-react: Bộ biểu tượng hiển thị cài đặt chung, thông tin ứng dụng, robot AI và khóa bảo vệ
+// lucide-react: Bộ biểu tượng hiển thị cài đặt chung và thông báo hướng dẫn
 import {
   Settings as SettingsIcon,
-  Info,
-  Bot,
-  ShieldCheck,
-  FolderGit2,
-  Sparkles,
-  ExternalLink
+  Info
 } from 'lucide-react';
 
 // ========================================================
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Dữ liệu)
 // ========================================================
-// Màn hình cài đặt chung chỉ hiển thị thông tin.
+// LocalModelsManager: Giao diện quản lý, tải và kiểm tra toàn vẹn các gói model AI Local
+import LocalModelsManager from './LocalModelsManager';
+import AiModeSettings from './AiModeSettings';
+import { useAiMode } from '../ai-settings/useAiMode';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -38,6 +36,7 @@ import './settings-atelier.css';
  * @returns {React.ReactElement} Giao diện cài đặt chung của ứng dụng.
  */
 export default function Settings() {
+  const { mode } = useAiMode();
   return (
     <div className="atelier-settings-root">
       {/* ========================================================
@@ -82,71 +81,10 @@ export default function Settings() {
       </div>
 
       {/* ========================================================
-          3. THÔNG TIN PHIÊN BẢN & CÔNG NGHỆ ỨNG DỤNG
+          3. QUẢN LÝ & TẢI MODEL AI LOCAL THEO NHU CẦU
           ======================================================== */}
-      <div className="atelier-settings-card">
-        <h4 className="atelier-settings-card-title">
-          <Bot size={18} color="#c084fc" />
-          <span>Thông Tin Nền Tảng Kỹ Thuật</span>
-        </h4>
-
-        <div className="atelier-settings-info-grid">
-          <div className="atelier-settings-info-item">
-            <strong>Tên Ứng Dụng</strong>
-            <span>Sprite Normalizer AI Studio</span>
-          </div>
-
-          <div className="atelier-settings-info-item">
-            <strong>Phiên Bản Phần Mềm</strong>
-            <span>v2.0.0 (Bản nâng cấp Kiến trúc MySQL &amp; Atelier UI)</span>
-          </div>
-
-          <div className="atelier-settings-info-item">
-            <strong>Công Nghệ Frontend</strong>
-            <span>React 18 + Vite (Dark Fantasy Atelier 70/30)</span>
-          </div>
-
-          <div className="atelier-settings-info-item">
-            <strong>Công Nghệ Backend</strong>
-            <span>FastAPI + OpenCV + NumPy + SQLAlchemy + Pydantic v2</span>
-          </div>
-
-          <div className="atelier-settings-info-item">
-            <strong>Cơ Sở Dữ Liệu</strong>
-            <span>MySQL 8.0 (Multi-Project, Character Vault, Asset Sync)</span>
-          </div>
-
-          <div className="atelier-settings-info-item">
-            <strong>Đồ Án Môn Học</strong>
-            <span>Trí Tuệ Nhân Tạo - Đại học Công Nghệ (UET - VNU)</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================
-          4. TÀI LIỆU HƯỚNG DẪN LẤY API KEY
-          ======================================================== */}
-      <div className="atelier-settings-card">
-        <h4 className="atelier-settings-card-title">
-          <Sparkles size={18} color="#f59e0b" />
-          <span>Hướng Dẫn Lấy Khóa API Miễn Phí</span>
-        </h4>
-        <p style={{ fontSize: '0.825rem', color: 'var(--atl-text-secondary)', lineHeight: '1.55', margin: 0 }}>
-          Hệ thống đề xuất sử dụng <strong>Google Gemini 1.5 Flash / Pro</strong> vì hoàn toàn miễn phí, hỗ trợ phân tích thị giác AI Vision cực kỳ chuẩn xác cho ảnh Pixel Art:
-        </p>
-        <div>
-          <a
-            href="https://aistudio.google.com/app/apikey"
-            target="_blank"
-            rel="noreferrer"
-            className="atelier-assets-btn-sub primary-link"
-            style={{ display: 'inline-flex', padding: '9px 16px', fontSize: '0.825rem' }}
-          >
-            <ExternalLink size={14} />
-            <span>Truy cập Google AI Studio để lấy Key miễn phí ➔</span>
-          </a>
-        </div>
-      </div>
+      <AiModeSettings />
+      {mode === 'local' && <LocalModelsManager />}
     </div>
   );
 }

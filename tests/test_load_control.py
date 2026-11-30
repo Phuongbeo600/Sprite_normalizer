@@ -21,7 +21,7 @@ from fastapi import Request, HTTPException
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Load Control Core)
 # ========================================================
 # Các thành phần cốt lõi của hệ thống kiểm soát tải
-from backend.core.load_control import (
+from backend.api.load_control import (
     SlidingWindowRateLimiter,
     ConcurrencyLimiter,
     extract_client_identity,

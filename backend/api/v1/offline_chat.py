@@ -21,17 +21,17 @@ from sqlalchemy.orm import Session
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Core, DB, Repositories, SSE & Services)
 # ========================================================
+from backend.api.dependencies import authenticate_jwt_bearer, get_current_user_optional
+from backend.api.ai_mode_dependencies import get_ai_execution_user, require_local_ai
+from backend.api.load_control import RATE_LIMIT_AI_CHAT, ai_chat_concurrency, check_rate_limit
 from backend.api.v1.offline_chat_stream import build_offline_chat_sse_response, replay_saved_turn_sse
-from backend.core.dependencies import get_current_user_optional
-from backend.core.load_control import RATE_LIMIT_AI_CHAT, ai_chat_concurrency, check_rate_limit
-from backend.core.security import decode_access_token
 from backend.db import SessionLocal
+from backend.providers.base import AiProviderError
 from backend.repositories.offline_chat_repository import (
     OfflineChatConflictError,
     OfflineChatForbiddenError,
     OfflineChatNotFoundError,
 )
-from backend.repositories.user_repository import UserRepository
 from backend.schemas.offline_chat import (
     OfflineChatStreamRequest,
     OfflineReindexRequest,
@@ -46,9 +46,9 @@ from backend.services.offline_chat.offline_chat_service import OfflineChatServic
 offline_chat_router = APIRouter(prefix="/offline-chat", tags=["Offline RAG Chatbot"])
 
 
-def _get_service() -> OfflineChatService:
-    """Khởi tạo service điều phối theo cấu hình kho tri thức hiện hành."""
-    return OfflineChatService()
+def _get_service(mode: str = "local") -> OfflineChatService:
+    """Khởi tạo service điều phối theo chế độ AI và cấu hình kho tri thức hiện hành."""
+    return OfflineChatService.for_mode(mode)
 
 
 def _get_db_factory() -> Callable[[], Session]:
@@ -57,41 +57,25 @@ def _get_db_factory() -> Callable[[], Session]:
 
 
 def _require_jwt_user(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
-    """
-    Xác thực người dùng chỉ qua JWT Bearer từ Backend, tuyệt đối không tin `user_id` từ Frontend.
-
-    @param {Optional[str]} authorization Header Authorization dạng `Bearer <token>`.
-    @returns {Dict[str, Any]} Bản ghi tài khoản hợp lệ đã xác thực.
-    """
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Vui lòng đăng nhập để sử dụng lịch sử Chatbot Offline.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    token = authorization[7:].strip()
-    payload = decode_access_token(token)
-    user_id = payload.get("sub") if isinstance(payload, dict) else None
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
+    """Xác thực người dùng bắt buộc qua JWT Bearer bằng helper dùng chung của tầng API."""
     db = _get_db_factory()()
     try:
-        user = UserRepository().get_by_id(db, int(user_id))
+        return authenticate_jwt_bearer(
+            authorization=authorization,
+            db=db,
+            missing_detail="Vui lòng đăng nhập để sử dụng lịch sử Chatbot Offline.",
+        )
     finally:
         db.close()
 
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Tài khoản không tồn tại hoặc đã bị thu hồi.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
+
+def _require_local_rag(user: dict = Depends(_require_jwt_user)) -> dict:
+    """Tái sử dụng phiên xác thực ngắn của RAG để kiểm tra chế độ AI trước thực thi.
+
+    @param user Tài khoản từ cùng factory DB đang phục vụ lịch sử hội thoại.
+    @returns Tài khoản Local hoặc lỗi Online chưa cấu hình.
+    """
+    return require_local_ai(user)
 
 
 def _raise_domain_http_error(exc: Exception) -> None:
@@ -108,13 +92,18 @@ def _raise_domain_http_error(exc: Exception) -> None:
 
 
 @offline_chat_router.get("/status")
-async def get_offline_chat_status():
-    """Trả về trạng thái mô hình AI Local (RAM, cổng) và thông tin chỉ mục tri thức RAG."""
+async def get_offline_chat_status(
+    ai_user: dict = Depends(get_ai_execution_user),
+):
+    """Trả về trạng thái mô hình/API (Online hoặc Local) và thông tin chỉ mục tri thức RAG tương ứng."""
+    if isinstance(ai_user, dict) and ai_user.get("ai_mode") == "online":
+        service = _get_service("online")
+        return await run_in_threadpool(service.get_online_status)
     service = _get_service()
     return await run_in_threadpool(service.get_full_status)
 
 
-@offline_chat_router.post("/model/start")
+@offline_chat_router.post("/model/start", dependencies=[Depends(require_local_ai)])
 async def start_offline_chat_model(
     http_request: Request = None,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
@@ -158,15 +147,19 @@ async def reindex_offline_knowledge(
     request: OfflineReindexRequest,
     http_request: Request = None,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    ai_user: dict = Depends(get_ai_execution_user),
 ):
-    """Đồng bộ tăng dần (hoặc xây dựng lại) chỉ mục vector NPZ + JSON từ `docs/knowledge/`."""
+    """Đồng bộ tăng dần (hoặc xây dựng lại) chỉ mục vector NPZ + JSON từ `docs/knowledge/` cho đúng chế độ AI."""
     actual_user = current_user if isinstance(current_user, dict) else None
     if http_request is not None and hasattr(http_request, "headers"):
         check_rate_limit(http_request, scope="offline_rag_reindex", max_requests=RATE_LIMIT_AI_CHAT, current_user=actual_user)
+    is_online = isinstance(ai_user, dict) and ai_user.get("ai_mode") == "online"
     try:
-        service = _get_service()
+        service = _get_service("online") if is_online else _get_service()
         summary = await run_in_threadpool(service.rag_service.reindex_knowledge, request.force_rebuild)
         return {"status": "success", "sync": summary, "knowledge": await run_in_threadpool(service.rag_service.get_knowledge_status)}
+    except AiProviderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except MemoryError as exc:
@@ -251,7 +244,7 @@ async def stream_offline_rag_chat(
     http_request: Request = None,
     current_user: Dict[str, Any] = Depends(_require_jwt_user),
 ):
-    """Lưu lượt hỏi vào DB (giao dịch ngắn 1), chạy RAG + Qwen SSE (không giữ DB) và chốt kết quả."""
+    """Lưu lượt hỏi vào DB (giao dịch ngắn 1), chạy RAG + LLM SSE (Online hoặc Local, không giữ DB) và chốt kết quả."""
     if http_request is not None and hasattr(http_request, "headers"):
         check_rate_limit(http_request, scope="offline_rag_chat", max_requests=RATE_LIMIT_AI_CHAT, current_user=current_user)
 
@@ -265,11 +258,12 @@ async def stream_offline_rag_chat(
     if not ai_chat_concurrency.acquire():
         raise HTTPException(
             status_code=429,
-            detail="Hệ thống AI Local đang xử lý yêu cầu khác. Vui lòng thử lại sau ít giây!",
+            detail="Hệ thống AI đang xử lý yêu cầu khác. Vui lòng thử lại sau ít giây!",
             headers={"Retry-After": "5"},
         )
 
-    service = _get_service()
+    is_online = current_user.get("ai_mode") == "online"
+    service = _get_service("online") if is_online else _get_service()
     db_factory = _get_db_factory()
     user_id = int(current_user["id"])
 

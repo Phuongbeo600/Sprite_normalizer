@@ -1,0 +1,127 @@
+{
+  "schema_version": 2,
+  "runtime": {
+    "id": "llama_cpp_runtime",
+    "display_name": "Runtime AI Local (llama-server)",
+    "archive_filename": "llama-cpp-win-x64.zip",
+    "download_url": "https://huggingface.co/Phuongfff/sprite-normalizer-models/resolve/main/llama-cpp-win-x64.zip",
+    "target_relative_dir": "tools/llama-cpp",
+    "sha256": "45336624cb0e83d54fd5d6b684c0aba03f7f7613a36006e4df353db20e690377",
+    "required_files": [
+      "llama-server.exe",
+      "llama-server-impl.dll",
+      "llama.dll",
+      "llama-common.dll",
+      "ggml.dll",
+      "ggml-base.dll",
+      "ggml-rpc.dll",
+      "mtmd.dll",
+      "libomp.dll"
+    ]
+  },
+  "packs": [
+    {
+      "id": "rag_chatbot",
+      "title": "Chatbot RAG Offline",
+      "description": "Trợ lý hỏi đáp kỹ thuật Pixel Art & Godot 4 chạy hoàn toàn cục bộ, gồm mô hình ngôn ngữ Qwen3.5-4B và tìm kiếm ngữ nghĩa BGE-M3.",
+      "model_ids": ["qwen_chat", "bge_m3_embedding"],
+      "requires_runtime": true
+    },
+    {
+      "id": "prompt_enhancer",
+      "title": "Prompt Enhancer Offline",
+      "description": "Tự động phân tích và viết lại câu lệnh tạo Sprite Pixel Art chi tiết hơn bằng Hunyuan 7B mà không cần API Key.",
+      "model_ids": ["hunyuan_enhancer"],
+      "requires_runtime": true
+    },
+    {
+      "id": "offline_translation",
+      "title": "Dịch thuật Offline (EN ⇄ VI)",
+      "description": "Dịch nhanh câu lệnh tạo ảnh hai chiều Anh ⇄ Việt hoàn toàn cục bộ không cần Internet bằng Argos Translate.",
+      "model_ids": ["offline_translation"],
+      "requires_runtime": false
+    }
+  ],
+  "models": [
+    {
+      "id": "hunyuan_enhancer",
+      "group": "prompt_enhancer",
+      "group_label": "Prompt Enhancer Offline",
+      "display_name": "Hunyuan PromptEnhancer 7B (Q4_K_M)",
+      "description": "Tối ưu và viết lại câu lệnh tạo Sprite Pixel Art hoàn toàn cục bộ, không cần API Key.",
+      "feature_dependency": "Tính năng nâng cấp Prompt AI cục bộ (Prompt Enhancer)",
+      "kind": "gguf",
+      "slot_id": "hunyuan_enhancer",
+      "filename": "promptenhancer-7b-Q4_K_M.gguf",
+      "subpath": "prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf",
+      "dev_relative_path": "models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf",
+      "env_var": "LOCAL_PROMPT_ENHANCER_MODEL_PATH",
+      "download_url": "https://huggingface.co/Phuongfff/sprite-normalizer-models/resolve/main/promptenhancer-7b-Q4_K_M.gguf",
+      "size_bytes": 4621992576,
+      "sha256": "e4a16ee08188e87dc193cd8cc1c3121735569c98199fa0c5d081a49807c3619d",
+      "min_ram_mb": 8704
+    },
+    {
+      "id": "qwen_chat",
+      "group": "rag_chatbot",
+      "group_label": "Chatbot RAG Offline",
+      "display_name": "Qwen3.5-4B Instruct (Q4_K_M)",
+      "description": "Mô hình ngôn ngữ chính trả lời hỏi đáp kỹ thuật Pixel Art & Godot 4 cho Chatbot RAG Offline.",
+      "feature_dependency": "Chatbot RAG Offline (sinh câu trả lời)",
+      "kind": "gguf",
+      "slot_id": "qwen_chat",
+      "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+      "subpath": "rag_chatbot/llm/Qwen3.5-4B-Q4_K_M.gguf",
+      "dev_relative_path": "models/rag_chatbot/llm/Qwen3.5-4B-Q4_K_M.gguf",
+      "env_var": "OFFLINE_CHAT_MODEL_PATH",
+      "download_url": "https://huggingface.co/Phuongfff/sprite-normalizer-models/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+      "size_bytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "min_ram_mb": 5120
+    },
+    {
+      "id": "bge_m3_embedding",
+      "group": "rag_chatbot",
+      "group_label": "Chatbot RAG Offline",
+      "display_name": "BGE-M3 Embedding (Q8_0)",
+      "description": "Mô hình nhúng vector đa ngôn ngữ giúp tìm kiếm tài liệu tri thức cho Chatbot RAG Offline.",
+      "feature_dependency": "Chatbot RAG Offline (truy xuất ngữ nghĩa RAG)",
+      "kind": "gguf",
+      "slot_id": "bge_m3_embedding",
+      "filename": "bge-m3-q8_0.gguf",
+      "subpath": "rag_chatbot/embedding/bge-m3-q8_0.gguf",
+      "dev_relative_path": "models/rag_chatbot/embedding/bge-m3-q8_0.gguf",
+      "env_var": "OFFLINE_EMBED_MODEL_PATH",
+      "download_url": "https://huggingface.co/Phuongfff/sprite-normalizer-models/resolve/main/bge-m3-q8_0.gguf",
+      "size_bytes": 634553760,
+      "sha256": "aa473d51f451a22f0fcf39ba3330c14bed38a385712b1113440f69df4047a173",
+      "min_ram_mb": 1536
+    },
+    {
+      "id": "offline_translation",
+      "group": "offline_translation",
+      "group_label": "Dịch thuật Offline (EN ⇄ VI)",
+      "display_name": "Argos Translate EN ⇄ VI (v1.9)",
+      "description": "Gói dịch thuật nơ-ron hai chiều Anh ⇄ Việt hoàn toàn cục bộ cho câu lệnh Prompt.",
+      "feature_dependency": "Dịch thuật Prompt Offline",
+      "kind": "argos_translation",
+      "slot_id": null,
+      "filename": "translate-en_vi-1_9.argosmodel",
+      "subpath": "translation/translate-en_vi-1_9.argosmodel",
+      "dev_relative_path": "models/translation/translate-en_vi-1_9.argosmodel",
+      "env_var": "",
+      "download_url": "https://data.argosopentech.com/argospm/v1/translate-en_vi-1_9.argosmodel",
+      "secondary_files": [
+        {
+          "filename": "translate-vi_en-1_9.argosmodel",
+          "download_url": "https://data.argosopentech.com/argospm/v1/translate-vi_en-1_9.argosmodel",
+          "sha256": ""
+        }
+      ],
+      "argos_pairs": ["en_vi", "vi_en"],
+      "size_bytes": 104857600,
+      "sha256": "",
+      "min_ram_mb": 512
+    }
+  ]
+}

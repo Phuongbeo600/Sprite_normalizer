@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from 'react';
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Giao tiếp backend & hook dịch 2 chiều)
 import { requestImageGenerationStatus, requestGenerateImages } from './imageGenerationApi';
+import { useAiMode } from '../ai-settings/useAiMode';
 import {
   useBidirectionalTranslation,
   resolveEnglishPromptFromCache,
@@ -21,6 +22,7 @@ export function useImageGeneration({
   incomingImage,
   incomingAnatomyData,
 }) {
+  const { mode } = useAiMode();
   // Trạng thái cấu hình API Key đọc từ hệ thống (0 Token)
   const [configStatus, setConfigStatus] = useState(null); // Biến nhận trạng thái xem đã có api key chưa
   const [checkingConfig, setCheckingConfig] = useState(true); // Cờ báo hiệu đang hỏi backend
@@ -180,7 +182,7 @@ export function useImageGeneration({
 
     try {
       // Ưu tiên lấy bản tiếng Anh sẵn trong RAM (nếu người dùng đang để tiếng Việt đọc trên UI)
-      const promptForTemplate = resolveEnglishPromptFromCache(cleanPrompt);
+      const promptForTemplate = resolveEnglishPromptFromCache(cleanPrompt, currentProject?.id, mode);
       const payload = {
         prompt: promptForTemplate,
         negative_prompt: negativePrompt.trim() || null,
@@ -232,6 +234,7 @@ export function useImageGeneration({
     resetTargetLang,
     handleToggleTranslate,
   } = useBidirectionalTranslation({
+    projectId: currentProject?.id,
     text: prompt,
     onTextChange: setPrompt,
     defaultTargetLang: 'en',
@@ -243,6 +246,9 @@ export function useImageGeneration({
     setPrompt(nextValue);
     if (!nextValue || !nextValue.trim() || VIETNAMESE_CHAR_PATTERN.test(nextValue)) {
       resetTargetLang('en');
+    } else if (mode === 'online') {
+      // Online chọn hướng Việt cho đầu vào tiếng Anh, giữ nguyên quy tắc Offline hiện tại.
+      resetTargetLang('vi');
     }
   };
 

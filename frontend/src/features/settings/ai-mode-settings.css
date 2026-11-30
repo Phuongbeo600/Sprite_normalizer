@@ -1,0 +1,19 @@
+/* Bộ chọn kế thừa màu và kích thước của hệ thống Atelier. */
+.ai-mode-settings h3 { margin: 0 0 10px; color: var(--atl-text-primary); }
+.ai-mode-settings p { color: var(--atl-text-secondary); font-size: 0.85rem; line-height: 1.6; }
+.ai-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 0; margin: 20px 0 0; border: 0; }
+.ai-mode-legend { padding: 0 0 10px; color: var(--atl-text-primary); font-size: 0.85rem; }
+.ai-mode-option { display: flex; align-items: flex-start; gap: 12px; padding: 20px; border: 1px solid var(--atl-border-amethyst); border-radius: var(--radius-md); background: var(--atl-bg-input); cursor: pointer; }
+.ai-mode-option.is-selected { border-color: var(--atl-amethyst); background: var(--atl-bg-card-hover); }
+.ai-mode-option:focus-within { outline: 2px solid var(--atl-amethyst); outline-offset: 3px; }
+.ai-mode-option input { margin-top: 4px; accent-color: var(--atl-amethyst); }
+.ai-mode-option svg { flex-shrink: 0; color: var(--atl-amethyst); }
+.ai-mode-option strong { display: block; color: var(--atl-text-primary); font-size: 0.92rem; }
+.ai-mode-option small { display: block; color: var(--atl-text-secondary); margin: 5px 0 9px; font-weight: 400; }
+.ai-mode-description { color: var(--atl-text-secondary); font-size: 0.8rem; line-height: 1.65; }
+.ai-mode-options:disabled { opacity: 0.6; }
+.ai-mode-options:disabled .ai-mode-option { cursor: wait; }
+.ai-mode-feedback { min-height: 1.6em; }
+.ai-mode-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--measure-red); }
+.ai-mode-error button { padding: 8px 12px; color: var(--atl-text-primary); background: var(--atl-bg-input); border: 1px solid var(--atl-border-amethyst); border-radius: var(--radius-sm); cursor: pointer; }
+@media (max-width: 650px) { .ai-mode-options { grid-template-columns: 1fr; } }

@@ -22,6 +22,7 @@ import {
   stopOfflineChatModel,
   streamOfflineChatApi,
 } from './offlineChatApi';
+import { useAiMode } from '../ai-settings/useAiMode';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH
@@ -41,6 +42,7 @@ function createRequestId() {
  * @returns {Object} Trạng thái model, kho tri thức, danh sách phiên và các hàm tương tác.
  */
 export function useOfflineChat() {
+  const { mode, unavailableMessage } = useAiMode();
   const [statusData, setStatusData] = useState(null);
   const [modelActionBusy, setModelActionBusy] = useState('');
   const [reindexing, setReindexing] = useState(false);
@@ -61,14 +63,15 @@ export function useOfflineChat() {
   const loadAbortRef = useRef(null);
   const activeSessionIdRef = useRef(null);
 
-  /** Tải mới trạng thái model, RAM khả dụng và thống kê kho tri thức. */
+  /** Tải mới trạng thái model/API (Local hoặc Online) và thống kê kho tri thức. */
   const refreshStatus = async (signal) => {
+    if (!mode) return;
     try {
       const data = await fetchOfflineChatStatus({ signal });
       if (!signal?.aborted) setStatusData(data);
     } catch (err) {
       if (!signal?.aborted) {
-        setErrorMsg(err.message || 'Không thể đọc trạng thái Chatbot RAG Offline.');
+        setErrorMsg(err.message || 'Không thể đọc trạng thái Trợ lý AI.');
       }
     }
   };
@@ -92,7 +95,6 @@ export function useOfflineChat() {
 
   useEffect(() => {
     const controller = new AbortController();
-    refreshStatus(controller.signal);
     refreshSessions(controller.signal);
     return () => {
       controller.abort();
@@ -101,6 +103,13 @@ export function useOfflineChat() {
       streamAbortRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatusData(null);
+    refreshStatus(controller.signal);
+    return () => controller.abort();
+  }, [mode]);
 
   /** Dừng luồng sinh câu trả lời SSE ngay lập tức. */
   const handleStopStreaming = () => {
@@ -114,6 +123,7 @@ export function useOfflineChat() {
 
   /** Bật trước mô hình Qwen3.5-4B vào RAM. */
   const handleStartModel = async () => {
+    if (unavailableMessage) { setErrorMsg(unavailableMessage); return; }
     if (modelActionBusy || isStreaming) return;
     setModelActionBusy('starting');
     setErrorMsg('');
@@ -144,6 +154,7 @@ export function useOfflineChat() {
 
   /** Đồng bộ tăng dần hoặc xây dựng lại toàn bộ chỉ mục vector từ docs/knowledge/. */
   const handleReindex = async (forceRebuild = false) => {
+    if (!mode) { setErrorMsg(unavailableMessage || 'Chưa đọc được chế độ AI.'); return; }
     if (reindexing || isStreaming) return;
     setReindexing(true);
     setErrorMsg('');
@@ -261,6 +272,7 @@ export function useOfflineChat() {
   const handleSendMessage = async (customQuery) => {
     const cleanMessage = (typeof customQuery === 'string' ? customQuery : inputText).trim();
     if (!cleanMessage || isStreaming) return;
+    if (!mode) { setErrorMsg(unavailableMessage || 'Chưa đọc được chế độ AI.'); return; }
 
     const targetSessionId = activeSessionIdRef.current;
     const requestId = createRequestId();

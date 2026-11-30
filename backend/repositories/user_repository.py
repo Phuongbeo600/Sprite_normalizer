@@ -41,7 +41,7 @@ class UserRepository:
         @returns {Optional[Dict[str, Any]]} Thông tin người dùng hoặc None.
         """
         sql = text("""
-            SELECT id, username, password, role, last_name, middle_name, first_name, full_name, avatar_url, created_at 
+            SELECT id, username, password, role, last_name, middle_name, first_name, full_name, avatar_url, created_at, ai_mode
             FROM users WHERE id = :id;
         """)
         row = db.execute(sql, {"id": user_id}).mappings().first()
@@ -124,8 +124,8 @@ class UserRepository:
             full_name = " ".join([p.strip() for p in parts if p and p.strip()]) or clean_user
 
         sql = text("""
-            INSERT INTO users (username, password, role, last_name, middle_name, first_name, full_name, avatar_url)
-            VALUES (:username, :password, :role, :last_name, :middle_name, :first_name, :full_name, :avatar_url);
+            INSERT INTO users (username, password, role, last_name, middle_name, first_name, full_name, avatar_url, ai_mode)
+            VALUES (:username, :password, :role, :last_name, :middle_name, :first_name, :full_name, :avatar_url, 'online');
         """)
         res = db.execute(sql, {
             "username": clean_user,
@@ -149,6 +149,15 @@ class UserRepository:
             "full_name": full_name,
             "avatar_url": avatar_url
         }
+
+    def update_ai_mode(self, db: Session, user_id: int, mode: str) -> None:
+        """Lưu chế độ AI cho đúng tài khoản.
+
+        @param db Phiên CSDL; user_id mã tài khoản; mode chế độ đã xác thực.
+        @returns None sau khi giao dịch lưu thành công.
+        """
+        db.execute(text("UPDATE users SET ai_mode = :mode WHERE id = :id"), {"mode": mode, "id": user_id})
+        db.commit()
 
     def update_profile(
         self,

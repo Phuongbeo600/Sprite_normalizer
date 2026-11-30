@@ -35,6 +35,10 @@ from backend.services.local_ai_config import (
     LOCAL_AI_PORT, LOCAL_AI_BASE_URL, LOCAL_MODEL_DISPLAY_NAME,
 )
 from backend.services.local_ai_execution import check_cancelled
+# AiProviderError & GroqTranslationProvider: Tái sử dụng client Groq và cơ chế khóa của dịch thuật cho chế độ Online
+from backend.providers.base import AiProviderError
+from backend.providers.groq_translation_provider import GroqTranslationProvider
+from backend.services.translation_service import TranslationService
 
 # ========================================================
 # 4. CẤU HÌNH & HẰNG SỐ HỆ THỐNG (Config & Constants)
@@ -49,8 +53,9 @@ STREAM_TIMEOUT_SECONDS = float(os.getenv("LOCAL_PROMPT_ENHANCER_STREAM_TIMEOUT",
 SYSTEM_ENHANCE_PROMPT = (
     "You convert a rough character idea into a concise 4-line English character sheet for a 2D pixel art sprite. "
     "Write strictly in English only (never output Chinese or Vietnamese characters), keep each line concise (4 to 14 words), "
-    "and describe ONLY the character's design with no background, scenery, floor shadows, camera, lighting, poses, sprite grid, "
-    "markdown, XML tags, or extra fields.\n"
+    "and ONLY enrich physical appearance, clothing, and accessories matching the user's intent. "
+    "Never mention size, dimensions, canvas, layout, proportions, background, scenery, floor shadows, camera, lighting, poses, sprite grid, "
+    "markdown, XML tags, explanations, or repeat the request.\n"
     "Output EXACTLY these 4 lines and stop immediately after Accessories:\n"
     "Character: <short role or archetype>.\n"
     "Physical Appearance: <hair, eyes, face, build details>.\n"
@@ -211,6 +216,99 @@ class LocalPromptEnhancerService:
             if pending_newline:
                 yield "\n"
             yield tail
+
+    @staticmethod
+    def _strip_think_blocks(raw_chunks: Generator[str, None, None]) -> Generator[str, None, None]:
+        """Loại bỏ toàn bộ nội dung nằm trong thẻ <think>...</think> theo từng mảnh stream."""
+        in_think = False
+        buf = ""
+        open_tag, close_tag = "<think>", "</think>"
+        for chunk in raw_chunks:
+            buf += chunk
+            while buf:
+                if in_think:
+                    end_idx = buf.find(close_tag)
+                    if end_idx != -1:
+                        buf = buf[end_idx + len(close_tag):]
+                        in_think = False
+                        continue
+                    keep = len(close_tag) - 1
+                    buf = buf[-keep:] if len(buf) > keep else buf
+                    break
+                start_idx = buf.find(open_tag)
+                if start_idx != -1:
+                    if start_idx > 0:
+                        yield buf[:start_idx]
+                    buf = buf[start_idx + len(open_tag):]
+                    in_think = True
+                    continue
+                # Giữ lại phần đuôi ngắn nếu có thể là tiền tố của <think>
+                safe_len = len(buf)
+                for size in range(min(len(buf), len(open_tag) - 1), 0, -1):
+                    if buf.endswith(open_tag[:size]):
+                        safe_len = len(buf) - size
+                        break
+                if safe_len > 0:
+                    yield buf[:safe_len]
+                    buf = buf[safe_len:]
+                break
+        if not in_think and buf:
+            yield buf
+
+    @classmethod
+    def stream_enhance_prompt_online(
+        cls,
+        prompt: str,
+        style_preset: Optional[str] = None,
+        *,
+        configuration: Optional[Dict[str, Any]] = None,
+    ) -> Generator[str, None, None]:
+        """
+        Phát luồng gợi ý nâng cao mô tả nhân vật qua Groq API (stream=true), không khởi tạo model Local.
+        Chỉ gửi yêu cầu cải thiện ngoại hình/trang phục/phụ kiện, không gửi template tạo ảnh.
+
+        @param {str} prompt Mô tả thô của người dùng.
+        @param {Optional[str]} style_preset Phong cách tham chiếu tùy chọn.
+        @param {Optional[Dict[str, Any]]} configuration Cấu hình khóa Groq từ TranslationService.
+        @returns {Generator[str, None, None]} Luồng từng mảnh văn bản gợi ý sạch (đã bỏ suy luận).
+        """
+        clean_prompt = (prompt or "").strip()
+        if not clean_prompt:
+            raise ValueError("Vui lòng nhập mô tả nhân vật trước khi nhờ AI Online gợi ý.")
+
+        config = configuration or TranslationService.configuration_for_mode("online")
+        provider = GroqTranslationProvider(
+            config.get("api_key", ""),
+            model=config.get("model"),
+            base_url=config.get("base_url"),
+        )
+        messages = [
+            {"role": "system", "content": SYSTEM_ENHANCE_PROMPT},
+            *FEW_SHOT_EXAMPLES,
+            {"role": "user", "content": cls._build_user_message(clean_prompt, style_preset)},
+        ]
+
+        def _online_generator() -> Generator[str, None, None]:
+            """Mở luồng Groq, lọc thẻ suy luận/dòng thừa và luôn đóng socket khi dừng."""
+            check_cancelled()
+            raw = provider.stream_chat(
+                messages,
+                max_completion_tokens=512,
+                temperature=0.2,
+                stop=["</answer>", "\nRules:", "\nNote:", "\n\n"],
+            )
+            emitted = False
+            try:
+                for text in cls._clean_stream_chunks(cls._strip_think_blocks(raw)):
+                    check_cancelled()
+                    emitted = True
+                    yield text
+                if not emitted:
+                    raise AiProviderError("Groq không trả về nội dung gợi ý. Vui lòng thử lại.", 502, "groq")
+            finally:
+                raw.close()
+
+        return _online_generator()
 
     @classmethod
     def stream_enhance_prompt(

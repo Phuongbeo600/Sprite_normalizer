@@ -17,16 +17,21 @@ from typing import Dict, Tuple
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
 # ========================================================
-# Tách cấu hình khỏi service để manager không phụ thuộc logic prompt.
+# app_paths: Quản lý đường dẫn tập trung tương thích Dev và bản đóng gói PyInstaller
+from backend.app_paths import get_bundle_root, get_llama_server_exe, resolve_model_path
 
 # ========================================================
 # 4. CẤU HÌNH & HẰNG SỐ HỆ THỐNG
 # ========================================================
-# Thư mục gốc của dự án Sprite_normalizer
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Thư mục gốc của dự án Sprite_normalizer (hoặc bundle PyInstaller khi đóng gói)
+PROJECT_ROOT = get_bundle_root()
 # Đường dẫn tệp thực thi llama-server và tệp trọng số lượng tử hóa GGUF
-LLAMA_SERVER_EXE = PROJECT_ROOT / "tools" / "llama-cpp" / "llama-server.exe"
-GGUF_MODEL_PATH = PROJECT_ROOT / "localPromtTess" / "promptenhancer-7b-Q4_K_M.gguf"
+LLAMA_SERVER_EXE = get_llama_server_exe()
+GGUF_MODEL_PATH = resolve_model_path(
+    "models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf",
+    "promptenhancer-7b-Q4_K_M.gguf",
+    env_var="LOCAL_PROMPT_ENHANCER_MODEL_PATH",
+)
 LOCAL_AI_HOST = os.getenv("LOCAL_PROMPT_ENHANCER_HOST", "127.0.0.1").strip() or "127.0.0.1"
 LOCAL_AI_PORT = int(os.getenv("LOCAL_PROMPT_ENHANCER_PORT", "8080"))
 LOCAL_AI_BASE_URL = f"http://{LOCAL_AI_HOST}:{LOCAL_AI_PORT}"
@@ -51,6 +56,37 @@ class RuntimeSlotSpec:
     start_timeout_seconds: float = 60.0
 
 
+SLOT_MODEL_SOURCES: Dict[str, Tuple[str, str, str]] = {
+    "hunyuan_enhancer": (
+        "models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf",
+        "promptenhancer-7b-Q4_K_M.gguf",
+        "LOCAL_PROMPT_ENHANCER_MODEL_PATH",
+    ),
+    "qwen_chat": (
+        "models/rag_chatbot/llm/Qwen3.5-4B-Q4_K_M.gguf",
+        "Qwen3.5-4B-Q4_K_M.gguf",
+        "OFFLINE_CHAT_MODEL_PATH",
+    ),
+    "bge_m3_embedding": (
+        "models/rag_chatbot/embedding/bge-m3-q8_0.gguf",
+        "bge-m3-q8_0.gguf",
+        "OFFLINE_EMBED_MODEL_PATH",
+    ),
+}
+
+
+def resolve_slot_model_path(slot_id: str) -> Path:
+    """
+    Phân giải động đường dẫn tệp GGUF hiện hành cho một slot AI Local.
+    Giúp nhận diện ngay model vừa tải hoặc thư mục lưu model vừa đổi mà không cần khởi động lại ứng dụng.
+    """
+    source = SLOT_MODEL_SOURCES.get(slot_id)
+    if source:
+        dev_rel, desktop_name, env_var = source
+        return resolve_model_path(dev_rel, desktop_name, env_var=env_var)
+    return SLOT_SPECS[slot_id].model_path
+
+
 SLOT_SPECS: Dict[str, RuntimeSlotSpec] = {
     "hunyuan_enhancer": RuntimeSlotSpec(
         slot_id="hunyuan_enhancer",
@@ -69,7 +105,11 @@ SLOT_SPECS: Dict[str, RuntimeSlotSpec] = {
     "qwen_chat": RuntimeSlotSpec(
         slot_id="qwen_chat",
         display_name="Qwen3.5-4B (Q4_K_M)",
-        model_path=PROJECT_ROOT / "models" / "rag_chatbot" / "llm" / "Qwen3.5-4B-Q4_K_M.gguf",
+        model_path=resolve_model_path(
+            "models/rag_chatbot/llm/Qwen3.5-4B-Q4_K_M.gguf",
+            "Qwen3.5-4B-Q4_K_M.gguf",
+            env_var="OFFLINE_CHAT_MODEL_PATH",
+        ),
         host=os.getenv("OFFLINE_CHAT_AI_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=int(os.getenv("OFFLINE_CHAT_AI_PORT", "8081")),
         context_size=int(os.getenv("OFFLINE_CHAT_CTX", "4096")),
@@ -83,7 +123,11 @@ SLOT_SPECS: Dict[str, RuntimeSlotSpec] = {
     "bge_m3_embedding": RuntimeSlotSpec(
         slot_id="bge_m3_embedding",
         display_name="BGE-M3 Embedding (Q8_0)",
-        model_path=PROJECT_ROOT / "models" / "rag_chatbot" / "embedding" / "bge-m3-q8_0.gguf",
+        model_path=resolve_model_path(
+            "models/rag_chatbot/embedding/bge-m3-q8_0.gguf",
+            "bge-m3-q8_0.gguf",
+            env_var="OFFLINE_EMBED_MODEL_PATH",
+        ),
         host=os.getenv("OFFLINE_EMBED_AI_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=int(os.getenv("OFFLINE_EMBED_AI_PORT", "8082")),
         context_size=int(os.getenv("OFFLINE_EMBED_CTX", "8192")),

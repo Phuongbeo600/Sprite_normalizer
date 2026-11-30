@@ -6,7 +6,7 @@ import { getAuthHeaders } from '../../shared/api/authHeaders.js';
 const GENERATION_TIMEOUT_MS = 180_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const LOCAL_START_TIMEOUT_MS = 75_000;
-const TRANSLATE_TIMEOUT_MS = 45_000;
+const TRANSLATE_TIMEOUT_MS = 60_000;
 
 function httpError(status) {
   if (status === 429) return 'Đã hết hạn mức hoặc bị giới hạn số yêu cầu. Vui lòng thử lại sau.';
@@ -188,7 +188,7 @@ export async function streamEnhancePromptApi({
     if (err.name === 'AbortError') {
       onDone?.();
     } else {
-      onError?.('Mất kết nối tới Backend khi đang nhận gợi ý AI Local.');
+      onError?.('Mất kết nối tới Backend khi đang nhận gợi ý prompt.');
     }
   }
 }

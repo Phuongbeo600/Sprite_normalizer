@@ -170,3 +170,45 @@ class ProjectService:
     def delete_character_preset(self, db: Session, preset_id: int, project_id: int) -> bool:
         """Xóa một bản ghi phân tích & prompt khỏi dự án."""
         return self.preset_repository.delete(db, preset_id, project_id)
+
+    def test_project_connection(
+        self,
+        db: Session,
+        project_id: int,
+        api_key: Optional[str] = None,
+        provider: Optional[str] = None,
+        base_url: Optional[str] = None,
+        model: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Kiểm tra nhanh kết nối API Key cho dự án thông qua tầng Provider.
+        Ưu tiên khóa truyền trực tiếp từ client, dự phòng sang khóa đã lưu trong CSDL dự án.
+        """
+        from backend.providers.factory import AiProviderFactory
+
+        eff_key, eff_prov, eff_base = self.resolve_project_credentials(
+            db=db,
+            project_id=project_id,
+            api_key=api_key,
+            provider=provider,
+            base_url=base_url,
+        )
+        clean_provider = (provider or eff_prov or "gemini").lower().strip()
+        if not eff_key or not eff_key.strip():
+            return {
+                "status": "error",
+                "message": f"Chưa có API Key cho nhà cung cấp {clean_provider.upper()}. Vui lòng nhập khóa API.",
+                "provider": clean_provider,
+            }
+
+        ai_provider = AiProviderFactory.get_provider(clean_provider)
+        ok, msg = ai_provider.test_connection(
+            api_key=eff_key.strip(),
+            base_url=eff_base,
+            model=model,
+        )
+        return {
+            "status": "success" if ok else "error",
+            "message": msg,
+            "provider": clean_provider,
+        }

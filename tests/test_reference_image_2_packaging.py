@@ -104,7 +104,7 @@ class TestReferenceImage2Packaging(unittest.TestCase):
             "backend.services.image_gen_service.load_fixed_reference_image_2_b64",
             return_value=img2_b64,
         ), patch(
-            "backend.providers.image_gen.openai_dalle_provider.requests.post",
+            "backend.providers.image_gen.base._post",
             return_value=mock_resp,
         ) as post:
             req = ImageGenRequest(
@@ -157,7 +157,7 @@ class TestReferenceImage2Packaging(unittest.TestCase):
             "backend.services.image_gen_service.load_fixed_reference_image_2_b64",
             return_value=img2_b64,
         ), patch(
-            "backend.providers.image_gen.gemini_imagen_provider.requests.post",
+            "backend.providers.image_gen.base._post",
             side_effect=[resp_predict_404, resp_gen_ok],
         ) as post:
             req = ImageGenRequest(
@@ -194,7 +194,7 @@ class TestReferenceImage2Packaging(unittest.TestCase):
             "backend.services.image_gen_service.load_fixed_reference_image_2_b64",
             return_value=img2_b64,
         ), patch(
-            "backend.providers.image_gen.openai_dalle_provider.requests.post",
+            "backend.providers.image_gen.base._post",
             return_value=mock_resp,
         ) as post:
             res = ImageGenService.generate_images(ImageGenRequest(prompt="arcane archer"))

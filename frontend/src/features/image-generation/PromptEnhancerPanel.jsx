@@ -27,6 +27,7 @@ import { Sparkles, Square, Check, RotateCcw, X, RefreshCw, AlertCircle, Language
  * @returns {React.ReactElement|null} Khung gợi ý SSE hoặc null khi chưa kích hoạt.
  */
 export default function PromptEnhancerPanel({
+  aiMode = 'local',
   enhancing,
   enhancePhase,
   enhancePhaseMsg,
@@ -45,11 +46,11 @@ export default function PromptEnhancerPanel({
   }
 
   return (
-    <div className="atelier-gen-enhancer-panel" role="region" aria-label="Gợi ý từ AI Local">
+    <div className="atelier-gen-enhancer-panel" role="region" aria-label="Gợi ý prompt từ AI">
       <div className="atelier-gen-enhancer-header">
         <div className="atelier-gen-enhancer-title">
           <Sparkles size={14} color="#c084fc" />
-          <span>Gợi ý từ AI Local (PromptEnhancer 7B)</span>
+          <span>{aiMode === 'local' ? 'Gợi ý từ AI Local (PromptEnhancer 7B)' : 'Gợi ý prompt · Online API'}</span>
           {enhancing && (
             <span className="atelier-gen-enhancer-badge">
               <RefreshCw size={12} className="spin" />
@@ -78,18 +79,18 @@ export default function PromptEnhancerPanel({
                     onClick={onToggleTranslate}
                     disabled={translating}
                     title={translateTargetLang === 'vi'
-                      ? 'Dịch gợi ý AI Local sang Tiếng Việt để đọc nhanh (lưu đệm RAM)'
-                      : 'Đổi lại bản gốc Tiếng Anh của AI Local (lấy tức thì từ RAM)'}
+                      ? `Dịch gợi ý ${aiMode === 'online' ? 'AI Online' : 'AI Local'} sang Tiếng Việt để đọc nhanh (lưu đệm RAM)`
+                      : `Đổi lại bản gốc Tiếng Anh của ${aiMode === 'online' ? 'AI Online' : 'AI Local'} (lấy tức thì từ RAM)`}
                   >
                     {translating ? (
                       <>
                         <RefreshCw size={12} className="spin" />
-                        <span>Đang dịch...</span>
+                        <span>Đang dịch · {aiMode === 'online' ? 'Online' : 'Local'}…</span>
                       </>
                     ) : (
                       <>
                         <Languages size={12} />
-                        <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'}</span>
+                        <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'} · {aiMode === 'online' ? 'Online' : 'Local'}</span>
                       </>
                     )}
                   </button>
@@ -110,7 +111,7 @@ export default function PromptEnhancerPanel({
                 className="atelier-gen-enhancer-btn retry"
                 onClick={onRetry}
                 disabled={translating}
-                title="Yêu cầu AI Local gợi ý lại phương án khác"
+                title={`Yêu cầu ${aiMode === 'online' ? 'AI Online' : 'AI Local'} gợi ý lại phương án khác`}
               >
                 <RotateCcw size={12} /> Thử lại
               </button>
@@ -129,9 +130,20 @@ export default function PromptEnhancerPanel({
       </div>
 
       {enhanceError && (
-        <div className="atelier-gen-enhancer-error">
-          <AlertCircle size={14} />
-          <span>{enhanceError}</span>
+        <div className="atelier-gen-enhancer-error" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <AlertCircle size={14} />
+            <span>{enhanceError}</span>
+          </div>
+          {/chưa cài đặt|không tìm thấy tệp|gguf|llama-server/i.test(enhanceError) && (
+            <button
+              type="button"
+              className="atelier-gen-enhancer-btn apply"
+              onClick={() => window.dispatchEvent(new CustomEvent('sprite:open-model-manager'))}
+            >
+              Mở Quản lý AI Local ➔
+            </button>
+          )}
         </div>
       )}
 
@@ -140,7 +152,9 @@ export default function PromptEnhancerPanel({
           <span>
             {suggestionText || (enhancePhase === 'loading_model'
               ? 'Đang khởi chạy llama-server và nạp mô hình 4.3 GB vào RAM (chỉ mất vài giây ở lần đầu)...'
-              : 'Đang chờ AI Local bắt đầu viết gợi ý...')}
+              : (aiMode === 'online'
+                ? 'Đang chờ AI Online bắt đầu viết gợi ý...'
+                : 'Đang chờ AI Local bắt đầu viết gợi ý...'))}
           </span>
           {enhancing && <span className="atelier-gen-enhancer-cursor" aria-hidden="true" />}
         </div>

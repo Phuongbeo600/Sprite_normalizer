@@ -31,12 +31,14 @@
   justify-content: space-between;
   gap: 16px;
   padding: 16px 22px;
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(16, 11, 34, 0.40);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
   border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 16px 36px rgba(2, 1, 10, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   flex-wrap: wrap;
 }
 
@@ -157,13 +159,15 @@
 .atelier-ref-card {
   display: flex;
   flex-direction: column;
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(16, 11, 34, 0.42);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
   border-radius: 14px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 18px 40px rgba(2, 1, 10, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .atelier-ref-card-header {
@@ -171,8 +175,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  background: rgba(12, 8, 22, 0.9);
-  border-bottom: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(14, 10, 30, 0.48);
+  border-bottom: 1px solid rgba(216, 180, 254, 0.22);
 }
 
 .atelier-ref-card-header h3 {
@@ -234,12 +238,14 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px 18px;
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(16, 11, 34, 0.42);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
   border-radius: 14px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 18px 40px rgba(2, 1, 10, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .atelier-metric-header {

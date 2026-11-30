@@ -19,7 +19,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
 # image_proc_concurrency, validate_sheet_grid_limits: Kiểm soát đồng thời và giới hạn lưới sheet
-from backend.core.load_control import image_proc_concurrency, validate_sheet_grid_limits
+from backend.api.load_control import image_proc_concurrency, validate_sheet_grid_limits
 # CharacterSizeTarget, extract_reference_size_target, normalize_animation_frames_to_reference:
 # Chuẩn hóa kích thước nhân vật đồng nhất cho chuỗi animation theo chiều cao toàn thân và chiều rộng đầu
 from backend.core.processing.character_size_normalizer import (
@@ -223,6 +223,29 @@ class ImagePostProcessingService:
                 img.close()
 
     @staticmethod
+    def _mirror_side_row_frames(
+        frames: list[tuple[str, tuple[int, int], bytes]],
+        columns: int = 5,
+        side_row_index: int = 1,
+    ) -> list[tuple[str, tuple[int, int], bytes]]:
+        """
+        Lật gương ngang 5 frame Hàng 2 (Side View) từ quay trái sang quay phải
+        để đồng nhất quy ước hướng mặc định với Testbed và Godot (`flip_h = direction.x < 0`).
+        """
+        oriented_frames: list[tuple[str, tuple[int, int], bytes]] = []
+        for index, (name, size, png) in enumerate(frames):
+            if (index // columns) != side_row_index:
+                oriented_frames.append((name, size, png))
+                continue
+            with Image.open(io.BytesIO(png)) as frame_img:
+                mirrored = ImageOps.mirror(frame_img)
+                try:
+                    oriented_frames.append((name, mirrored.size, SpriteService.encode_png(mirrored)))
+                finally:
+                    mirrored.close()
+        return oriented_frames
+
+    @staticmethod
     def process(
         image: GeneratedImageItem,
         native_size_wh: tuple[int, int] | None,
@@ -230,7 +253,7 @@ class ImagePostProcessingService:
         manual_region_measurements: Mapping[str, Any] | None = None,
         reference_image_b64: str | None = None,
     ) -> ImagePostProcessingResult:
-        """Đo lưới → phân tích & tách nền sheet → cắt 15 frame → làm sạch từng frame → chuẩn hóa kích thước nhân vật → ghép sheet."""
+        """Đo lưới → phân tích & tách nền sheet → cắt 15 frame → làm sạch từng frame → chuẩn hóa kích thước nhân vật → lật Hàng 2 quay phải → ghép sheet."""
         step = 'resolution'
         labels = {'resolution': 'kiểm tra độ phân giải thật', 'decode': 'đọc ảnh gốc',
                   'grid': 'đo lưới', 'slice': 'cắt sheet', 'resize': 'ép độ phân giải'}
@@ -268,6 +291,10 @@ class ImagePostProcessingService:
                     )
                     resized_frames = ImagePostProcessingService._resize_frames_to_canvas(
                         frames, width, height, size_target, columns=5
+                    )
+                    # Lật ngang Hàng 2 (Side View) sang quay phải đúng chuẩn Testbed và Godot Engine
+                    resized_frames = ImagePostProcessingService._mirror_side_row_frames(
+                        resized_frames, columns=5, side_row_index=1
                     )
                     processed = []
                     frame_pngs = []

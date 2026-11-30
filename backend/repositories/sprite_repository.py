@@ -214,6 +214,58 @@ class SpriteRepository(BaseRepository):
                 "metadata": f_meta,
             })
 
+    @staticmethod
+    def _build_pack_metadata(
+        file_hash: Optional[str],
+        frame_count: int,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """Chuẩn hóa từ điển metadata đính kèm `file_hash` và `frame_count` thành chuỗi JSON."""
+        meta_dict = dict(metadata or {})
+        if file_hash:
+            meta_dict["file_hash"] = file_hash
+        meta_dict["frame_count"] = frame_count
+        return safe_json_dumps(meta_dict)
+
+    def _insert_or_recover_sprite_row(
+        self,
+        db: Session,
+        project_id: int,
+        file_hash: Optional[str],
+        insert_sql,
+        params: Dict[str, Any],
+    ) -> tuple[int, bool]:
+        """
+        Chèn bản ghi `project_sprites` mới và xử lý an toàn Race Condition `IntegrityError`
+        khi hai request tải lên cùng mã băm SHA-256 đồng thời.
+        """
+        try:
+            res = db.execute(insert_sql, params)
+            return res.lastrowid, False
+        except IntegrityError:
+            db.rollback()
+            existing = self.get_by_hash(db, project_id, file_hash) if file_hash else None
+            if existing:
+                return existing["id"], True
+            raise
+
+    def _commit_pack_frames(
+        self,
+        db: Session,
+        sprite_id: int,
+        project_id: int,
+        frames: List[Dict[str, Any]],
+        replace_when_empty: bool = True,
+    ) -> None:
+        """Ghi danh sách frame cắt rời và commit nguyên tử, tự động rollback nếu có lỗi."""
+        try:
+            if frames or replace_when_empty:
+                self._replace_sprite_frames(db, sprite_id, project_id, frames)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
     def save_sliced_pack(
         self,
         db: Session,
@@ -242,6 +294,7 @@ class SpriteRepository(BaseRepository):
 
         # Kiểm tra xem Sheet đã tồn tại trong dự án chưa
         existing = self.get_by_hash(db, project_id, file_hash) if file_hash else None
+        is_duplicate = bool(existing)
         if existing:
             sprite_id = existing["id"]
             # Cập nhật lại folder_name và trạng thái nếu cần
@@ -256,42 +309,29 @@ class SpriteRepository(BaseRepository):
                 INSERT INTO project_sprites (project_id, name, file_hash, folder_name, is_sheet, raw_image_data, processing_metadata, status)
                 VALUES (:project_id, :name, :file_hash, :folder_name, 1, :raw_image_data, :processing_metadata, 'sliced_pack');
             """)
-            meta_dict = dict(metadata or {})
-            if file_hash:
-                meta_dict["file_hash"] = file_hash
-            meta_dict["frame_count"] = len(frames)
-            meta_json = safe_json_dumps(meta_dict)
-            try:
-                res = db.execute(insert_sheet_sql, {
+            meta_json = self._build_pack_metadata(file_hash, len(frames), metadata)
+            sprite_id, is_duplicate = self._insert_or_recover_sprite_row(
+                db,
+                project_id,
+                file_hash,
+                insert_sheet_sql,
+                {
                     "project_id": project_id,
                     "name": sheet_name,
                     "file_hash": file_hash,
                     "folder_name": folder_name,
                     "raw_image_data": sheet_bytes,
-                    "processing_metadata": meta_json
-                })
-                sprite_id = res.lastrowid
-            except IntegrityError:
-                # Xử lý Race Condition khi 2 request cùng upload sheet trùng hash đồng thời
-                db.rollback()
-                existing = self.get_by_hash(db, project_id, file_hash) if file_hash else None
-                if existing:
-                    sprite_id = existing["id"]
-                else:
-                    raise
+                    "processing_metadata": meta_json,
+                },
+            )
 
-        try:
-            self._replace_sprite_frames(db, sprite_id, project_id, frames)
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
+        self._commit_pack_frames(db, sprite_id, project_id, frames, replace_when_empty=True)
         return {
             "sprite_id": sprite_id,
             "folder_name": folder_name,
             "sheet_name": sheet_name,
             "frame_count": len(frames),
-            "is_duplicate_sheet": bool(existing)
+            "is_duplicate_sheet": is_duplicate,
         }
 
     def save_generated_sprite_pack(
@@ -323,12 +363,7 @@ class SpriteRepository(BaseRepository):
         is_sheet = 1 if (frame_items or processed_image_bytes is not None) else 0
         status = "processed" if processed_image_bytes is not None else "raw"
         file_hash = hashlib.sha256(raw_image_bytes).hexdigest() if raw_image_bytes else None
-
-        meta_dict = dict(metadata or {})
-        if file_hash:
-            meta_dict["file_hash"] = file_hash
-        meta_dict["frame_count"] = len(frame_items)
-        meta_json = safe_json_dumps(meta_dict)
+        meta_json = self._build_pack_metadata(file_hash, len(frame_items), metadata)
 
         existing = self.get_by_hash(db, project_id, file_hash) if file_hash else None
         if existing:
@@ -363,8 +398,12 @@ class SpriteRepository(BaseRepository):
                     :raw_image_data, :processed_image_data, :processing_metadata, :status
                 );
             """)
-            try:
-                res = db.execute(insert_sql, {
+            sprite_id, _ = self._insert_or_recover_sprite_row(
+                db,
+                project_id,
+                file_hash,
+                insert_sql,
+                {
                     "project_id": project_id,
                     "name": name,
                     "file_hash": file_hash,
@@ -374,30 +413,24 @@ class SpriteRepository(BaseRepository):
                     "processed_image_data": processed_image_bytes,
                     "processing_metadata": meta_json,
                     "status": status,
-                })
-                sprite_id = res.lastrowid
-            except IntegrityError:
-                db.rollback()
-                existing = self.get_by_hash(db, project_id, file_hash) if file_hash else None
-                if existing:
-                    sprite_id = existing["id"]
-                else:
-                    raise
+                },
+            )
 
-        try:
-            if frame_items:
-                self._replace_sprite_frames(db, sprite_id, project_id, frame_items)
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-
+        self._commit_pack_frames(db, sprite_id, project_id, frame_items, replace_when_empty=False)
         return {
             "sprite_id": sprite_id,
             "folder_name": folder_name,
             "has_processed": processed_image_bytes is not None,
             "frame_count": len(frame_items),
         }
+
+    def get_frame_sprite_id(self, db: Session, frame_id: int) -> Optional[int]:
+        """Tra cứu `sprite_id` sở hữu một frame cắt rời phục vụ kiểm tra quyền truy cập."""
+        row = db.execute(
+            text("SELECT sprite_id FROM sprite_frames WHERE id = :id"),
+            {"id": frame_id},
+        ).mappings().first()
+        return row["sprite_id"] if row else None
 
     def get_sprite_frames(self, db: Session, sprite_id: int) -> List[Dict[str, Any]]:
         """Lấy danh sách các frame cắt rời của một Sprite Sheet (kèm kích thước byte)."""

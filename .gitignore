@@ -13,6 +13,7 @@
 *.key
 *.cert
 *.crt
+.jwt_secret
 
 # ========================================================
 # 2. MÔI TRƯỜNG & CACHE PYTHON (Python VirtualEnv & Cache)
@@ -73,6 +74,8 @@ temp/
 *.sqlite
 *.sqlite3
 *.db
+*.db-wal
+*.db-shm
 *.sql
 
 # ========================================================
@@ -156,12 +159,15 @@ data/skills/
 # 7. TÀI LIỆU HỌC TẬP, AGENT & BẢN XUẤT PDF (Docs & Exported PDFs)
 # ========================================================
 # Toàn bộ thư mục tài liệu dự án (docs/learning/, docs/agent/, PDF, HTML)
-docs/
+docs/*
+# Giữ lại kho kiến thức FAQ dùng chung cho Chatbot RAG (Online & Offline) trên Git
+!docs/knowledge/
 
 # ========================================================
 # 8. BỘ DỮ LIỆU GÁN NHÃN THỦ CÔNG CỤC BỘ (Local Labeling Dataset)
 # ========================================================
-# Thư mục 50 ảnh nhân vật sạch phục vụ gán nhãn YOLO cục bộ (không đưa tệp nhị phân lớn lên Git)
+# Thư mục dataset gán nhãn cục bộ (không đưa tệp nhị phân lớn lên Git)
+data/datasets/
 dataset_50_to_label/
 
 # Tệp bàn giao phiên làm việc cục bộ cho AI Agent

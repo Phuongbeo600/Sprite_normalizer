@@ -20,11 +20,14 @@ from typing import List, Dict, Tuple, Any
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Internal modules)
 # ========================================================
 # (Không có phụ thuộc nội bộ)
+# GroqTranslationProvider: Chỉ gọi mạng khi chọn Online; không nạp Argos.
+from backend.providers.groq_translation_provider import GroqTranslationProvider
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
 # ========================================================
 # (Không áp dụng cho file backend)
+from backend.config.translation_config import get_groq_config
 
 # Khóa luồng bảo vệ khởi tạo lười mô hình Argos an toàn trong môi trường đa luồng
 # _ensure_initialized gọi _get_argos trong cùng luồng khi đang giữ khóa này.
@@ -87,6 +90,24 @@ class TranslationService:
     Không tốn token API, không cần khóa API, có tích hợp từ điển thuật ngữ Pixel Art & Game.
     Hỗ trợ LRU Cache có giới hạn dung lượng và Thread-safe để giải phóng bộ nhớ RAM.
     """
+    @staticmethod
+    def configuration_for_mode(mode: str) -> dict:
+        """Chọn cấu hình dùng chung, không đọc khóa theo dự án.
+
+        @param mode Chế độ tài khoản do backend xác thực.
+        @returns Cấu hình nội bộ; khóa chỉ đi tới Groq, không trả ra frontend.
+        """
+        if mode != "online":
+            return {"mode": "local"}
+        groq = get_groq_config()
+        return {
+            "mode": "online",
+            "provider": "groq",
+            "api_key": groq["api_key"],
+            "model": groq["model"],
+            "base_url": groq["base_url"],
+        }
+
     # Giới hạn kích thước tối đa của bộ đệm LRU để ngăn ngừa rò rỉ bộ nhớ RAM
     MAX_CACHE_SIZE: int = 1024
     _is_initialized: bool = False
@@ -166,14 +187,35 @@ class TranslationService:
                         if hasattr(trans, 'underlying') and trans.underlying:
                             trans.underlying.sentencizer = sentencizer
 
-                cls._is_initialized = True
+                # Chỉ chốt đã khởi tạo khi đã có gói ngôn ngữ, giúp tự nhận ngay model vừa tải sau đó
+                if installed:
+                    cls._is_initialized = True
             except Exception as err:
                 # Ghi nhận nếu khởi tạo gặp trục trặc nhưng không làm sập tiến trình
                 print(f"[TranslationService] Cảnh báo khởi tạo: {err}")
-                cls._is_initialized = True
 
     @classmethod
-    def translate(cls, text: str, source_lang: str = "en", target_lang: str = "vi") -> str:
+    def reload(cls) -> None:
+        """
+        Làm mới trạng thái nạp gói ngôn ngữ (gồm cả lru_cache nội bộ của argostranslate)
+        và xóa bộ nhớ đệm sau khi Model Manager cài hoặc xóa gói dịch,
+        giúp người dùng sử dụng ngay mà không cần khởi động lại ứng dụng.
+        """
+        with _init_lock:
+            cls._is_initialized = False
+            if _argos_module is not None:
+                try:
+                    _argos_module.translate.get_installed_languages.cache_clear()
+                except Exception:
+                    pass
+                try:
+                    _argos_module.translate.installed_translates.clear()
+                except Exception:
+                    pass
+        cls.clear_cache()
+
+    @classmethod
+    def translate(cls, text: str, source_lang: str = "en", target_lang: str = "vi", *, configuration=None) -> str:
         """
         Dịch một chuỗi văn bản đơn lẻ giữa Tiếng Anh và Tiếng Việt.
         Áp dụng bộ nhớ đệm (LRU Cache) và tinh chỉnh thuật ngữ Game/Pixel Art.
@@ -184,6 +226,10 @@ class TranslationService:
         @param target_lang: Mã ngôn ngữ đích ('vi' hoặc 'en')
         @returns: Chuỗi văn bản đã dịch chuẩn mực
         """
+        # Online chọn trước cache/khởi tạo Argos; không thay đổi nhánh Offline phía dưới.
+        if configuration and configuration.get("mode") == "online":
+            return cls._translate_online_batch([text], source_lang, target_lang, configuration)[0]
+
         if not text or not text.strip():
             return ""
 
@@ -245,7 +291,7 @@ class TranslationService:
             }
 
     @classmethod
-    def translate_batch(cls, texts: List[str], source_lang: str = "en", target_lang: str = "vi") -> List[str]:
+    def translate_batch(cls, texts: List[str], source_lang: str = "en", target_lang: str = "vi", *, configuration=None) -> List[str]:
         """
         Dịch đồng loạt một danh sách các chuỗi văn bản (ví dụ 5 frame chuyển động cùng lúc).
         
@@ -254,7 +300,34 @@ class TranslationService:
         @param target_lang: Mã ngôn ngữ đích
         @returns: Danh sách các kết quả đã dịch theo đúng thứ tự
         """
+        if configuration and configuration.get("mode") == "online":
+            return cls._translate_online_batch(texts, source_lang, target_lang, configuration)
         return [cls.translate(item, source_lang, target_lang) for item in texts]
+
+    @classmethod
+    def _translate_online_batch(cls, texts, source_lang, target_lang, configuration):
+        """Nhúng nhánh Online trước Argos, khử trùng và phục hồi các vị trí rỗng.
+
+        @param texts Nội dung cần dịch; source_lang/target_lang cặp dịch; configuration khóa Groq nội bộ.
+        @returns Đủ bản dịch và tinh chỉnh thuật ngữ; không đọc/ghi cache Offline.
+        """
+        if source_lang not in {"en", "vi"} or target_lang not in {"en", "vi"}:
+            raise ValueError("Chỉ hỗ trợ dịch giữa tiếng Anh và tiếng Việt.")
+        if len(texts) > 64 or any(not isinstance(text, str) or len(text) > 12000 for text in texts):
+            raise ValueError("Dịch Online tối đa 64 đoạn, mỗi đoạn tối đa 12.000 ký tự.")
+        if source_lang == target_lang:
+            return list(texts)
+        unique = list(dict.fromkeys(text for text in texts if text.strip()))
+        if not unique:
+            return [""] * len(texts)
+        raw = GroqTranslationProvider(
+            configuration.get("api_key"),
+            model=configuration.get("model"),
+            base_url=configuration.get("base_url"),
+        ).translate_batch(unique, source_lang, target_lang)
+        refine = cls._refine_en_to_vi if target_lang == "vi" else cls._refine_vi_to_en
+        translated = {text: refine(result) for text, result in zip(unique, raw)}
+        return [translated[text] if text.strip() else "" for text in texts]
 
     @classmethod
     def _refine_en_to_vi(cls, text: str) -> str:

@@ -104,7 +104,7 @@ class ImageGenService:
         }
 
     @classmethod
-    def generate_images(cls, request: ImageGenRequest) -> ImageGenResponse:
+    def generate_images(cls, request: ImageGenRequest, *, translation_configuration=None) -> ImageGenResponse:
         """
         Thực hiện điều phối gửi yêu cầu tạo ảnh tới mô hình AI đã cấu hình.
         Chỉ chạy khi người dùng chủ động bấm nút Tạo ảnh trên giao diện.
@@ -137,7 +137,7 @@ class ImageGenService:
             )
 
         # 3. Xây dựng final prompt qua pipeline template động (không ghép chuỗi trực tiếp trong service)
-        full_prompt = build_prompt_from_request(request)
+        full_prompt = build_prompt_from_request(request, **({"translation_configuration": translation_configuration} if translation_configuration else {}))
 
         # 3.1. Bóc tách chuỗi Base64 thuần của ảnh tham chiếu số 1 (nếu có) và nạp Ảnh số 2 cố định từ thư mục tài nguyên
         clean_image_b64 = None

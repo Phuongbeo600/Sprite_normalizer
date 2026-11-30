@@ -33,12 +33,14 @@
   justify-content: space-between;
   gap: 16px;
   padding: 16px 22px;
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(16, 11, 34, 0.40);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
   border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 16px 36px rgba(2, 1, 10, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   flex-wrap: wrap;
 }
 
@@ -171,16 +173,18 @@
    6. BẢNG CHỈNH SỬA CHI TIẾT NHÂN VẬT (CHARACTER DETAIL EDITOR)
    ============================================================================ */
 .atelier-godot-edit-panel {
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.22));
+  background: rgba(16, 11, 34, 0.42);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.28);
   border-radius: 12px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow:
+    0 14px 32px rgba(2, 1, 10, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
   margin-top: 6px;
 }
 
@@ -207,8 +211,8 @@
   width: 100%;
   padding: 8px 12px;
   border-radius: 8px;
-  background: rgba(10, 7, 20, 0.95);
-  border: 1px solid rgba(168, 85, 247, 0.25);
+  background: rgba(10, 7, 22, 0.48);
+  border: 1px solid rgba(216, 180, 254, 0.26);
   color: #ffffff;
   font-size: 0.84rem;
   font-family: inherit;
@@ -220,7 +224,7 @@
 .atelier-godot-input:focus {
   border-color: #c084fc;
   box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.18);
-  background: rgba(14, 10, 26, 0.98);
+  background: rgba(14, 10, 28, 0.62);
 }
 
 .atelier-godot-btn-sub {
@@ -267,16 +271,18 @@
    7. BẢNG THAM SỐ MẶT ĐẤT VÀ TỶ LỆ (GROUND & GUIDELINES DOCK)
    ============================================================================ */
 .atelier-godot-ground-panel {
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.2));
-  border-radius: 12px;
+  background: rgba(16, 11, 34, 0.42);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
+  border-radius: 14px;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 18px 40px rgba(2, 1, 10, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 /* ============================================================================
@@ -424,21 +430,23 @@
    9. ĐỒNG BỘ THẺ ĐỘI HÌNH & THANH DEBUG (ROSTER CARDS & DEBUG BAR HARMONIZATION)
    ============================================================================ */
 .atelier-godot-roster-box {
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.22));
-  border-radius: 12px;
+  background: rgba(16, 11, 34, 0.42);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
+  border-radius: 14px;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow:
+    0 18px 40px rgba(2, 1, 10, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .atelier-godot-char-card {
-  background: rgba(12, 8, 24, 0.75);
-  border: 1px solid rgba(168, 85, 247, 0.16);
+  background: rgba(12, 8, 26, 0.44);
+  border: 1px solid rgba(216, 180, 254, 0.22);
   border-radius: 8px;
   padding: 10px 12px;
   cursor: pointer;

@@ -23,6 +23,8 @@ import { useLocalPromptEnhancer } from './useLocalPromptEnhancer';
 import PromptEnhancerPanel from './PromptEnhancerPanel';
 // ImageApiSource: Phân biệt nguồn mặc định hệ thống và key riêng dự án.
 import ImageApiSource from '../../shared/components/ImageApiSource';
+import { useAiMode } from '../ai-settings/useAiMode';
+import AiModeNotice from '../ai-settings/AiModeNotice';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Tệp định dạng)
@@ -56,6 +58,7 @@ export default function ImageGeneration({
   onTransferToGodot,
   isAiEnabled = true
 }) {
+  const { mode, unavailableMessage } = useAiMode();
   const {
     configStatus,
     checkingConfig,
@@ -99,7 +102,7 @@ export default function ImageGeneration({
     handleStopEnhancing,
     handleClearSuggestion,
     handleToggleTranslateSuggestion,
-  } = useLocalPromptEnhancer();
+  } = useLocalPromptEnhancer({ projectId: currentProject?.id });
 
   const localStateClass = enhancerStatus.ready
     ? 'ready'
@@ -284,9 +287,11 @@ export default function ImageGeneration({
               <button
                 type="button"
                 className={`atelier-gen-local-toggle ${localStateClass}`}
+                style={mode !== 'local' ? { display: 'none' } : undefined}
                 onClick={handleToggleEnhancer}
                 disabled={togglingEnhancer || enhancing}
                 title={enhancerStatus.message || 'Bật hoặc tắt máy chủ AI Local (cổng 8080)'}
+                hidden={mode !== 'local'}
               >
                 <span className="atelier-gen-local-dot" aria-hidden="true" />
                 <Power size={12} />
@@ -298,19 +303,19 @@ export default function ImageGeneration({
                 className="atelier-gen-btn-translate"
                 onClick={handleToggleTranslate}
                 disabled={!prompt.trim() || Boolean(translatingDirection) || enhancing}
-                title={translateTargetLang === 'en'
+                title={mode === 'online' ? 'Dịch Anh ↔ Việt qua Groq, không cần cấu hình' : translateTargetLang === 'en'
                   ? 'Dịch sang Tiếng Anh (lưu đệm RAM để đổi qua lại không cần dịch lại)'
                   : 'Đổi sang bản Tiếng Việt (ưu tiên bản gốc đã lưu trong RAM)'}
               >
                 {translatingDirection ? (
                   <>
                     <RefreshCw size={12} className="spin" />
-                    <span>Đang dịch...</span>
+                    <span>Đang dịch · {mode === 'online' ? 'Online' : 'Local'}…</span>
                   </>
                 ) : (
                   <>
                     <Languages size={12} />
-                    <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'}</span>
+                    <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'} · {mode === 'online' ? 'Online' : 'Local'}</span>
                   </>
                 )}
               </button>
@@ -320,7 +325,9 @@ export default function ImageGeneration({
                 className="atelier-gen-btn-enhance"
                 onClick={() => handleEnhancePrompt(prompt)}
                 disabled={!prompt.trim() || enhancing || togglingEnhancer}
-                title="Dùng AI Local gợi ý nâng cao mô tả nhân vật theo luồng trực tiếp SSE (tự bật cổng 8080 nếu đang tắt)"
+                title={mode === 'online'
+                  ? 'Dùng AI Online (Groq) gợi ý nâng cao mô tả nhân vật'
+                  : (mode === 'local' ? 'Dùng AI Local gợi ý nâng cao mô tả nhân vật' : unavailableMessage)}
               >
                 {enhancing ? (
                   <>
@@ -356,7 +363,10 @@ export default function ImageGeneration({
             className="atelier-gen-textarea"
           />
 
+          {!mode && <AiModeNotice />}
+
           <PromptEnhancerPanel
+            aiMode={mode}
             enhancing={enhancing}
             enhancePhase={enhancePhase}
             enhancePhaseMsg={enhancePhaseMsg}

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 # get_db: Cung cấp phiên làm việc CSDL MySQL từ pool kết nối
 from backend.db import get_db
 # get_current_user_optional, check_project_access: Xác thực và kiểm soát quyền sở hữu dự án
-from backend.core.dependencies import get_current_user_optional, check_project_access
+from backend.api.dependencies import get_current_user_optional, check_project_access
 # TestbedService: Dịch vụ nghiệp vụ phòng thử nghiệm Godot Testbed
 from backend.services.testbed.testbed_service import TestbedService
 # Schemas: Cấu trúc dữ liệu yêu cầu & phản hồi
@@ -184,14 +184,9 @@ def update_single_slot(
     """
     Cập nhật ảnh của riêng một ô trong 15 ô (VD: ô 'down_1' bước 1 hướng xuống) (có kiểm tra quyền sở hữu).
     """
-    if db.__class__.__name__ not in ("Mock", "MagicMock"):
-        from sqlalchemy import text
-        char_row = db.execute(
-            text("SELECT project_id FROM testbed_characters WHERE id = :id"),
-            {"id": char_id}
-        ).mappings().first()
-        if char_row:
-            check_project_access(db, char_row["project_id"], current_user)
+    char_project_id = service.get_character_project_id(db, char_id)
+    if char_project_id is not None:
+        check_project_access(db, char_project_id, current_user)
 
     try:
         success = service.update_single_slot(db, char_id, req)

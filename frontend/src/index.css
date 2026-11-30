@@ -22,33 +22,52 @@ body {
 }
 
 /* ========================================================
-   APP LAYOUT (CHIA CỘT TRÁI - PHẢI)
+   APP LAYOUT (HÌNH NỀN PIXEL ART TOÀN MÀN HÌNH + THANH NỔI)
    ======================================================== */
 .app-layout {
   display: flex;
   height: 100vh;
   width: 100vw;
-  padding: 12px;
+  padding: 14px;
   gap: 14px;
   background-color: #0b0816;
+  background-image:
+    linear-gradient(135deg, rgba(10, 7, 22, 0.30) 0%, rgba(14, 9, 32, 0.14) 52%, rgba(10, 7, 22, 0.28) 100%),
+    url('/api/assets/wallpaper');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  transition: background-image 0.35s ease;
   box-sizing: border-box;
 }
 
+/* Đổi sang ảnh nền đại sảnh lâu đài khi người dùng bước vào bên trong dự án */
+.app-layout.is-in-project {
+  background-image:
+    linear-gradient(135deg, rgba(10, 7, 22, 0.32) 0%, rgba(14, 9, 32, 0.16) 52%, rgba(10, 7, 22, 0.30) 100%),
+    url('/api/assets/wallpaper/project');
+}
+
 /* ========================================================
-   SIDEBAR (CỘT TRÁI)
+   SIDEBAR (THANH ĐIỀU HƯỚNG NỔI KÍNH MỜ)
    ======================================================== */
 .minimal-sidebar {
   width: 224px;
   min-width: 224px;
-  background: rgba(15, 10, 32, 0.95);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 16px;
+  background: rgba(15, 10, 32, 0.68);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(192, 132, 252, 0.24);
+  border-radius: 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: 22px 14px 18px 14px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  box-shadow:
+    0 20px 44px rgba(4, 2, 14, 0.58),
+    0 4px 14px rgba(88, 28, 135, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .minimal-logo {
@@ -95,10 +114,13 @@ body {
 }
 
 .minimal-nav-item.active {
-  background: #50228d;
+  background: linear-gradient(135deg, rgba(126, 34, 206, 0.9), rgba(88, 28, 135, 0.88));
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 4px 14px rgba(80, 34, 141, 0.45);
+  border: 1px solid rgba(216, 180, 254, 0.35);
+  box-shadow:
+    0 8px 20px rgba(88, 28, 135, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 /* Sidebar Vùng Đáy */
@@ -146,7 +168,7 @@ body {
 }
 
 /* ========================================================
-   MAIN CONTENT VIEWPORT (CÓ HÌNH NỀN FANTASY PIXEL ART)
+   MAIN CONTENT VIEWPORT (TRONG SUỐT HOÀN TOÀN ĐỂ ẢNH NỀN SẮC NÉT)
    ======================================================== */
 .main-content-viewport {
   flex: 1;
@@ -154,19 +176,14 @@ body {
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 10px 24px 24px 14px;
-  border-radius: 16px;
+  padding: 12px 24px 24px 18px;
+  border-radius: 18px;
   position: relative;
-
-  /* Nền hình ảnh Hiệp Sĩ & Lâu Đài*/
-  background-color: #0d091a;
-  background-image:
-    linear-gradient(to right, rgba(13, 9, 26, 0.94) 0%, rgba(13, 9, 26, 0.65) 45%, rgba(13, 9, 26, 0.15) 100%),
-    url('/background.png');
-  background-size: cover;
-  background-position: right bottom;
-  background-repeat: no-repeat;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
 }
 
 /* ========================================================
@@ -183,24 +200,34 @@ body {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(16, 11, 34, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(192, 132, 252, 0.2);
+  box-shadow:
+    0 10px 26px rgba(4, 2, 14, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .btn-back-nav {
-  background: rgba(27, 21, 51, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(30, 22, 58, 0.78);
+  border: 1px solid rgba(192, 132, 252, 0.24);
   color: #ffffff;
-  padding: 6px 14px;
-  border-radius: 8px;
+  padding: 7px 14px;
+  border-radius: 10px;
   cursor: pointer;
   font-size: 0.84rem;
   font-weight: 500;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transition: all 0.15s;
 }
 
 .btn-back-nav:hover {
-  background: rgba(40, 31, 74, 0.9);
+  background: rgba(88, 28, 135, 0.65);
+  border-color: rgba(216, 180, 254, 0.45);
+  transform: translateY(-1px);
 }
 
 .subpage-current-name {

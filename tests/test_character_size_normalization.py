@@ -408,6 +408,49 @@ class TestCharacterSizeNormalization(unittest.TestCase):
             self.assertLessEqual(abs(m_direct.visible_height - 36), 1)
             self.assertLessEqual(abs(m_direct.head_width - 16), 1)
 
+    def test_side_row_frames_are_mirrored_right_while_front_and_back_preserved(self):
+        """Hàng 2 (Side View, index 5..9) phải được lật ngang sang phải; Hàng 1 và Hàng 3 giữ nguyên."""
+        # Arrange: Tạo 15 frame đặt dấu mốc màu xanh lá lệch sang TRÁI trên đầu nhân vật
+        marker_color = (20, 220, 40, 255)
+        frames = []
+        for _ in range(15):
+            tile = _draw_pixel_character(
+                32, 32, head_w=12, head_h=8, neck_w=4, neck_h=2, body_w=20, body_h=12, bottom_margin=2
+            )
+            # Đặt điểm đánh dấu hướng mặt ở mép trái vùng đầu (x = 10..12, nằm bên trái tâm nhân vật x = 16)
+            tile.paste(marker_color, (10, 10, 13, 14))
+            frames.append(tile)
+
+        sheet = _build_sheet_from_frames(frames, rows=3, cols=5)
+        sheet_b64 = _encode_png_b64(sheet)
+        item = GeneratedImageItem(id="mirror_side", b64_data=sheet_b64, data_url=f"data:image/png;base64,{sheet_b64}")
+
+        # Act
+        result = ImagePostProcessingService.process(item, (32, 32))
+
+        # Assert: So vị trí điểm đánh dấu so với tâm ngang của chính nhân vật trên cả 15 frame
+        self.assertEqual(result.status, "success")
+        self.assertEqual(len(result.frames), 15)
+        for idx, frame_item in enumerate(result.frames):
+            with Image.open(io.BytesIO(b64decode(frame_item.b64_data))) as img:
+                arr = np.asarray(img)
+                _char_ys, char_xs = np.where(arr[:, :, 3] > 0)
+                char_center_x = (float(char_xs.min()) + float(char_xs.max())) / 2.0
+                _ys, xs = np.where(
+                    (arr[:, :, 0] == marker_color[0])
+                    & (arr[:, :, 1] == marker_color[1])
+                    & (arr[:, :, 2] == marker_color[2])
+                    & (arr[:, :, 3] == 255)
+                )
+                self.assertGreater(len(xs), 0)
+                mean_x = float(np.mean(xs))
+                if 5 <= idx <= 9:
+                    # Hàng 2 (Side): điểm đánh dấu đã lật sang nửa PHẢI của nhân vật
+                    self.assertGreater(mean_x, char_center_x)
+                else:
+                    # Hàng 1 (Front) và Hàng 3 (Back): giữ nguyên ở nửa TRÁI của nhân vật
+                    self.assertLess(mean_x, char_center_x)
+
 
 if __name__ == "__main__":
     unittest.main()

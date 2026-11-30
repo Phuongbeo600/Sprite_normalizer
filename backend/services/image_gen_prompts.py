@@ -89,12 +89,13 @@ def _needs_translation_to_english(text: str) -> bool:
     return bool(text and _VIETNAMESE_CHAR_PATTERN.search(text))
 
 
-def _translate_to_english_if_needed(text: str) -> str:
+def _translate_to_english_if_needed(text: str, translation_configuration=None) -> str:
     """Dịch văn bản sang tiếng Anh bằng TranslationService (có LRU Cache RAM) nếu còn tiếng Việt."""
     cleaned = text.strip()
     if not cleaned or not _needs_translation_to_english(cleaned):
         return cleaned
-    return TranslationService.translate(cleaned, source_lang="vi", target_lang="en").strip() or cleaned
+    options = {"configuration": translation_configuration} if translation_configuration else {}
+    return TranslationService.translate(cleaned, source_lang="vi", target_lang="en", **options).strip() or cleaned
 
 
 def _read_request_field(request: Any, field_name: str, default: Any = None) -> Any:
@@ -102,6 +103,21 @@ def _read_request_field(request: Any, field_name: str, default: Any = None) -> A
     if isinstance(request, Mapping):
         return request.get(field_name, default)
     return getattr(request, field_name, default)
+
+
+def request_needs_translation(request: Any) -> bool:
+    """Nhận diện yêu cầu cần bước dịch sẵn có trước khi chạy pipeline tạo ảnh.
+
+    @param request Yêu cầu tạo ảnh hoặc từ điển tương thích.
+    @returns True nếu một trường văn bản cần dịch sang tiếng Anh.
+    """
+    return any(
+        isinstance(value, str) and _needs_translation_to_english(value)
+        for value in (
+            _read_request_field(request, name)
+            for name in ("prompt", "style_preset", "anatomical_description", "color_count_description")
+        )
+    )
 
 
 def _format_color_count_limit(color_count: int) -> str:
@@ -124,6 +140,7 @@ def _parse_positive_color_count(value: Any) -> Optional[int]:
 def _resolve_color_count_description(
     request: Any,
     decoded_img: Optional[Image.Image] = None,
+    translation_configuration=None,
 ) -> str:
     """
     Xác định ràng buộc giới hạn số lượng màu từ tham số đo được (không truyền mã màu HEX/RGB):
@@ -133,7 +150,7 @@ def _resolve_color_count_description(
     """
     explicit_desc = _read_request_field(request, "color_count_description")
     if isinstance(explicit_desc, str) and explicit_desc.strip():
-        return _translate_to_english_if_needed(explicit_desc)
+        return _translate_to_english_if_needed(explicit_desc, translation_configuration)
 
     explicit_count = _parse_positive_color_count(_read_request_field(request, "color_count"))
     if explicit_count is not None:
@@ -171,6 +188,7 @@ def _decode_image_from_base64(image_str: str) -> Optional[Image.Image]:
 def _resolve_anatomical_description(
     request: Any,
     decoded_img: Optional[Image.Image] = None,
+    translation_configuration=None,
 ) -> str:
     """
     Kết nối luồng Image Analysis -> Raw Metrics -> Anatomical Mapping -> ANATOMICAL_DESCRIPTION.
@@ -178,7 +196,7 @@ def _resolve_anatomical_description(
     """
     explicit_desc = _read_request_field(request, "anatomical_description")
     if isinstance(explicit_desc, str) and explicit_desc.strip():
-        return _translate_to_english_if_needed(explicit_desc)
+        return _translate_to_english_if_needed(explicit_desc, translation_configuration)
 
     explicit_metrics = (
         _read_request_field(request, "raw_anatomy_metrics")
@@ -257,7 +275,7 @@ def build_final_prompt(parts: ImageGenPromptParts) -> str:
     return rendered
 
 
-def build_prompt_from_request(request: Any) -> str:
+def build_prompt_from_request(request: Any, *, translation_configuration=None) -> str:
     """
     Pipeline xây dựng prompt hoàn chỉnh từ yêu cầu tạo ảnh:
     1. Lấy prompt người dùng (kèm style_preset nếu có).
@@ -277,14 +295,14 @@ def build_prompt_from_request(request: Any) -> str:
         user_prompt = f"{user_prompt}, Style: {raw_style.strip()}"
 
     # 2. Bảo đảm prompt đưa vào template luôn là tiếng Anh (0ms nếu Frontend đã gửi tiếng Anh)
-    english_user_prompt = _translate_to_english_if_needed(user_prompt)
+    english_user_prompt = _translate_to_english_if_needed(user_prompt, translation_configuration)
 
     # 3. Kết nối phân tích giải phẫu và giới hạn số lượng màu đo được (không truyền mã màu cụ thể)
     raw_image = _read_request_field(request, "image")
     decoded_img = _decode_image_from_base64(raw_image) if isinstance(raw_image, str) and raw_image.strip() else None
     try:
-        anatomical_description = _resolve_anatomical_description(request, decoded_img=decoded_img)
-        color_count_description = _resolve_color_count_description(request, decoded_img=decoded_img)
+        anatomical_description = _resolve_anatomical_description(request, decoded_img=decoded_img, translation_configuration=translation_configuration)
+        color_count_description = _resolve_color_count_description(request, decoded_img=decoded_img, translation_configuration=translation_configuration)
     finally:
         if decoded_img is not None:
             decoded_img.close()

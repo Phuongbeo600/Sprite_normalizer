@@ -21,18 +21,16 @@ import jwt
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Configs)
 # ========================================================
-# (Không có phụ thuộc nội bộ)
+# secret_storage: Tự động phân giải hoặc sinh bền vững khóa ký JWT ngẫu nhiên 256-bit
+from backend.secret_storage import resolve_jwt_secret
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
 # ========================================================
 # (Không áp dụng cho file backend)
 
-# Khóa bí mật ký JWT - ưu tiên đọc từ biến môi trường, fallback chuỗi 256-bit an toàn
-SECRET_KEY: str = os.getenv(
-    "JWT_SECRET_KEY", 
-    "sprite_normalizer_secure_secret_key_uet_ai_2026_super_safe_token_256bits"
-)
+# Khóa bí mật ký JWT - ưu tiên biến môi trường JWT_SECRET_KEY, ngược lại tự sinh bền vững 256-bit cục bộ
+SECRET_KEY: str = resolve_jwt_secret()
 # Thuật toán ký mã hóa JWT chuẩn HS256 (HMAC với SHA-256)
 ALGORITHM: str = "HS256"
 # Thời gian sống mặc định của Access Token (24 giờ = 1440 phút)
