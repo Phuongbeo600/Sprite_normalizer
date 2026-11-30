@@ -1,18 +1,39 @@
 """Điều phối hậu xử lý sheet AI, giữ nguyên ảnh provider khi bất kỳ bước nào lỗi."""
 
 # 1. THƯ VIỆN NỀN TẢNG PYTHON
-import io
-import logging
+# base64, binascii: Giải mã/mã hóa ảnh Base64 an toàn cho sheet và ảnh mẫu tham chiếu
 from base64 import b64decode, b64encode
+import binascii
+# collections.abc: Khai báo kiểu ánh xạ cho dữ liệu số đo giải phẫu từ Tab Phân tích
+from collections.abc import Mapping
+# io: Bộ đệm ảnh PNG trong bộ nhớ RAM
+import io
+# logging: Ghi nhận thông số hậu xử lý và cảnh báo dự phòng
+import logging
+# typing: Khai báo kiểu tùy chọn cho dữ liệu số đo tham chiếu
+from typing import Any
 
 # 2. THƯ VIỆN BÊN NGOÀI
-from PIL import Image, ImageOps
+# PIL (Pillow): Đọc, chuẩn hóa EXIF và ghép ảnh Sprite Sheet RGBA
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
+# image_proc_concurrency, validate_sheet_grid_limits: Kiểm soát đồng thời và giới hạn lưới sheet
 from backend.core.load_control import image_proc_concurrency, validate_sheet_grid_limits
+# CharacterSizeTarget, extract_reference_size_target, normalize_animation_frames_to_reference:
+# Chuẩn hóa kích thước nhân vật đồng nhất cho chuỗi animation theo chiều cao toàn thân và chiều rộng đầu
+from backend.core.processing.character_size_normalizer import (
+    CharacterSizeTarget,
+    extract_reference_size_target,
+    normalize_animation_frames_to_reference,
+)
+# BackgroundMaskExtractor, BackgroundSpec: Phân tích và tách nền giả, khử halo, dọn chấm rác
 from backend.core.processing.masking import BackgroundMaskExtractor, BackgroundSpec
+# recover_native_sprite: Khôi phục lưới pixel thật trước khi tách nền và cắt frame
 from backend.core.processing.sprite_editing import recover_native_sprite
+# Schemas hậu xử lý ảnh sinh ra từ AI
 from backend.schemas.image_gen import GeneratedImageItem, ImagePostProcessingResult, ProcessedFrame
+# SpriteService: Cắt lưới sheet, mã hóa PNG và phương án dự phòng ép khung hình
 from backend.services.sprite_service import SpriteService
 
 # 4. CẤU HÌNH
@@ -102,8 +123,114 @@ class ImagePostProcessingService:
         return working_native, cleaned_sheet, bg_spec
 
     @staticmethod
-    def process(image: GeneratedImageItem, native_size_wh: tuple[int, int] | None) -> ImagePostProcessingResult:
-        """Đo lưới → phân tích & tách nền sheet → cắt 15 frame → làm sạch từng frame → ép kích thước → ghép sheet."""
+    def _decode_reference_image(reference_image_b64: str | None) -> Image.Image | None:
+        """Giải mã ảnh nhân vật gốc từ chuỗi Base64/Data URL; trả về None nếu dữ liệu không hợp lệ."""
+        if not reference_image_b64 or not reference_image_b64.strip():
+            return None
+        cleaned = reference_image_b64.strip()
+        encoded = cleaned.split(',', 1)[1] if cleaned.startswith('data:') and ',' in cleaned else cleaned
+        try:
+            raw_bytes = b64decode(''.join(encoded.split()), validate=True)
+            with Image.open(io.BytesIO(raw_bytes)) as source:
+                return ImageOps.exif_transpose(source).convert('RGBA')
+        except (binascii.Error, ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
+            logger.warning('Không thể giải mã ảnh tham chiếu gốc để đo kích thước mục tiêu.')
+            return None
+
+    @staticmethod
+    def _resolve_reference_size_target(
+        target_canvas_wh: tuple[int, int],
+        reference_metrics: Mapping[str, Any] | None,
+        manual_region_measurements: Mapping[str, Any] | None,
+        reference_image_b64: str | None,
+    ) -> CharacterSizeTarget | None:
+        """Trích xuất chiều cao toàn thân và chiều rộng đầu mục tiêu từ số đo Tab Phân tích hoặc ảnh gốc."""
+        try:
+            target = extract_reference_size_target(
+                target_canvas_wh,
+                reference_metrics=reference_metrics,
+                manual_region_measurements=manual_region_measurements,
+            )
+            if target is not None and target.head_width_px is not None:
+                return target
+            if not reference_image_b64:
+                return target
+            ref_img = ImagePostProcessingService._decode_reference_image(reference_image_b64)
+            if ref_img is None:
+                return target
+            try:
+                return extract_reference_size_target(
+                    target_canvas_wh,
+                    reference_metrics=reference_metrics,
+                    manual_region_measurements=manual_region_measurements,
+                    reference_image=ref_img,
+                )
+            finally:
+                ref_img.close()
+        except Exception:
+            logger.exception('Đọc số đo kích thước nhân vật gốc thất bại; dùng cơ chế ép khung dự phòng.')
+            return None
+
+    @staticmethod
+    def _resize_frames_to_canvas(
+        frames: list,
+        width: int,
+        height: int,
+        size_target: CharacterSizeTarget | None,
+        columns: int = 5,
+    ) -> list[tuple[str, tuple[int, int], bytes]]:
+        """Chuẩn hóa 15 frame theo kích thước nhân vật gốc (nếu có) hoặc dự phòng bằng ImageOps.pad."""
+        if size_target is None:
+            return list(SpriteService.resize_frames(frames, width, height, keep_ratio=True))
+
+        pil_frames: list[Image.Image] = []
+        normalized_imgs: list[Image.Image] = []
+        try:
+            for _name, _size, png in frames:
+                with Image.open(io.BytesIO(png)) as opened:
+                    pil_frames.append(opened.convert('RGBA'))
+
+            # Hàng đầu tiên (chỉ số 0..columns-1) là các frame chính diện trên sheet 3x5 chuẩn
+            front_indices = range(0, min(columns, len(pil_frames)))
+            normalized_imgs, plan = normalize_animation_frames_to_reference(
+                pil_frames,
+                (width, height),
+                size_target,
+                front_indices=front_indices,
+            )
+            if plan is not None:
+                logger.info(
+                    'Chuẩn hóa kích thước nhân vật: ref=(H=%.1f, headW=%s), gen=(H=%.1f, headW=%s), '
+                    'scale=(X=%.3f, Y=%.3f), overflow_k=%.3f, front_only=%s',
+                    size_target.height_px,
+                    size_target.head_width_px,
+                    plan.measured_height_px,
+                    plan.measured_head_width_px,
+                    plan.scale_x,
+                    plan.scale_y,
+                    plan.overflow_factor,
+                    plan.used_front_frames,
+                )
+
+            return [
+                (name, img.size, SpriteService.encode_png(img))
+                for (name, _size, _png), img in zip(frames, normalized_imgs)
+            ]
+        finally:
+            for img in normalized_imgs:
+                img.close()
+            for img in pil_frames:
+                img.close()
+
+    @staticmethod
+    def process(
+        image: GeneratedImageItem,
+        native_size_wh: tuple[int, int] | None,
+        reference_metrics: Mapping[str, Any] | None = None,
+        manual_region_measurements: Mapping[str, Any] | None = None,
+        reference_image_b64: str | None = None,
+    ) -> ImagePostProcessingResult:
+        """Đo lưới → phân tích & tách nền sheet → cắt 15 frame → làm sạch từng frame → chuẩn hóa kích thước nhân vật → ghép sheet."""
         step = 'resolution'
         labels = {'resolution': 'kiểm tra độ phân giải thật', 'decode': 'đọc ảnh gốc',
                   'grid': 'đo lưới', 'slice': 'cắt sheet', 'resize': 'ép độ phân giải'}
@@ -133,9 +260,18 @@ class ImagePostProcessingService:
                     # Làm sạch bổ sung từng frame (phòng trường hợp sau cắt mới lộ mép nền hoặc hốc kín)
                     frames = ImagePostProcessingService._remove_frames_background(frames, bg_spec)
                     step = 'resize'
+                    size_target = ImagePostProcessingService._resolve_reference_size_target(
+                        (width, height),
+                        reference_metrics=reference_metrics,
+                        manual_region_measurements=manual_region_measurements,
+                        reference_image_b64=reference_image_b64,
+                    )
+                    resized_frames = ImagePostProcessingService._resize_frames_to_canvas(
+                        frames, width, height, size_target, columns=5
+                    )
                     processed = []
                     frame_pngs = []
-                    for index, (name, size, png) in enumerate(SpriteService.resize_frames(frames, width, height, keep_ratio=True)):
+                    for index, (name, size, png) in enumerate(resized_frames):
                         data = b64encode(png).decode('ascii')
                         frame_pngs.append(png)
                         processed.append(ProcessedFrame(id=f'{image.id}_{index + 1:03}', name=name,
