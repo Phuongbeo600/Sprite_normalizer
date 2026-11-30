@@ -144,7 +144,13 @@ class TestCloudflareProvider(unittest.TestCase):
             process.return_value = None
             response = ImageGenService.generate_images(ImageGenRequest(prompt='test', image=ref, native_size_wh=[16, 16]))
         build.assert_called_once()
-        process.assert_called_once_with(response.images[0], (16, 16))
+        process.assert_called_once_with(
+            response.images[0],
+            (16, 16),
+            reference_metrics=None,
+            manual_region_measurements=None,
+            reference_image_b64=ref,
+        )
         self.assertEqual(dict(self.post.call_args.kwargs['files'])['prompt'][1], 'full prompt')
 
     def test_cloudflare_environment_does_not_change_openai_and_gemini(self):

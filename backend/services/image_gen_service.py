@@ -174,7 +174,13 @@ class ImageGenService:
             image.mime_type = mime
             image.data_url = f'data:{mime};base64,{image.b64_data}'
         for image in response.images:
-            image.post_processing = ImagePostProcessingService.process(image, request.native_size_wh)
+            image.post_processing = ImagePostProcessingService.process(
+                image,
+                request.native_size_wh,
+                reference_metrics=request.metrics,
+                manual_region_measurements=request.manual_region_measurements,
+                reference_image_b64=clean_image_b64,
+            )
         return response
 
     @classmethod
