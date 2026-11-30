@@ -35,7 +35,12 @@ import requests
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Internal modules)
 # ========================================================
-from backend.services.local_ai_config import LLAMA_SERVER_EXE, SLOT_SPECS, RuntimeSlotSpec
+from backend.services.local_ai_config import (
+    LLAMA_SERVER_EXE,
+    SLOT_SPECS,
+    RuntimeSlotSpec,
+    resolve_slot_model_path,
+)
 # InferenceQueue: Hàng đợi CPU có hủy, độc lập với logic nghiệp vụ.
 from backend.services.local_ai_execution import InferenceQueue, check_cancelled, inference_cancel_event
 
@@ -222,10 +227,49 @@ class AiRuntimeManager:
                 f"(gồm {MIN_FREE_RAM_MB} MB dự phòng), hiện chỉ còn {mem['available_mb']:.0f} MB khả dụng."
             )
 
+    @staticmethod
+    def _resolve_model_path(spec: RuntimeSlotSpec):
+        """Phân giải đường dẫn model hiện hành (ưu tiên file thực tế vừa tải hoặc vừa đổi thư mục)."""
+        dynamic_path = resolve_slot_model_path(spec.slot_id)
+        if dynamic_path.is_file():
+            return dynamic_path
+        if spec.model_path.is_file():
+            return spec.model_path
+        return dynamic_path
+
+    @staticmethod
+    def _verify_gguf_header(model_path) -> None:
+        """Kiểm tra nhanh chữ ký đầu tệp GGUF trước khi nạp vào llama-server để tránh nạp tệp hỏng."""
+        try:
+            with open(model_path, "rb") as handle:
+                magic = handle.read(4)
+        except OSError as exc:
+            raise RuntimeError(f"Không thể đọc tệp mô hình tại {model_path}: {exc}") from exc
+        if magic != b"GGUF":
+            raise RuntimeError(
+                f"Tệp mô hình tại {model_path} không đúng định dạng GGUF hoặc bị hỏng. "
+                "Vui lòng kiểm tra tính toàn vẹn hoặc tải lại trong Cài đặt → Quản lý Model AI Local."
+            )
+
+    @classmethod
+    def is_slot_in_use(cls, slot_id: str) -> bool:
+        """Kiểm tra nhanh slot AI Local có đang chạy, đang nạp hoặc đang phục vụ yêu cầu hay không (0ms, không probe TCP)."""
+        if slot_id not in cls._states:
+            return False
+        with cls._lock:
+            state = cls._states[slot_id]
+            return bool(state.active_requests > 0 or state.starting or cls._is_process_alive(state))
+
+    @classmethod
+    def is_any_slot_in_use(cls) -> bool:
+        """Kiểm tra xem có bất kỳ slot AI Local nào đang hoạt động hay không."""
+        return any(cls.is_slot_in_use(slot_id) for slot_id in cls._states)
+
     @classmethod
     def _build_launch_command(cls, spec: RuntimeSlotSpec) -> list[str]:
         """Tạo danh sách tham số dòng lệnh khởi chạy llama-server cho slot tương ứng."""
-        cmd = [str(LLAMA_SERVER_EXE), "-m", str(spec.model_path)]
+        model_path = cls._resolve_model_path(spec)
+        cmd = [str(LLAMA_SERVER_EXE), "-m", str(model_path)]
         if spec.use_jinja:
             cmd.append("--jinja")
         if spec.reasoning_off:
@@ -272,8 +316,13 @@ class AiRuntimeManager:
                 if not cls._is_process_alive(state) and probe == "offline":
                     if not LLAMA_SERVER_EXE.is_file():
                         raise FileNotFoundError(f"Không tìm thấy tệp thực thi AI Local tại: {LLAMA_SERVER_EXE}")
-                    if not spec.model_path.is_file():
-                        raise FileNotFoundError(f"Không tìm thấy tệp mô hình GGUF tại: {spec.model_path}")
+                    model_path = cls._resolve_model_path(spec)
+                    if not model_path.is_file():
+                        raise FileNotFoundError(
+                            f"Chưa cài đặt mô hình {spec.display_name} (không tìm thấy tại: {model_path}). "
+                            "Vui lòng tải model trong Cài đặt → Quản lý Model AI Local."
+                        )
+                    cls._verify_gguf_header(model_path)
                     cls._evict_idle_slots_for_ram_locked(spec.slot_id, cls._required_ram_mb(spec))
                     check_cancelled(cancel_event)
                     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -307,7 +356,7 @@ class AiRuntimeManager:
     @classmethod
     def _required_ram_mb(cls, spec: RuntimeSlotSpec) -> int:
         """Dự toán theo trọng số, context và cấu hình; dùng RAM khả dụng để quyết định nạp."""
-        model_mb = spec.model_path.stat().st_size / (1024 * 1024)
+        model_mb = cls._resolve_model_path(spec).stat().st_size / (1024 * 1024)
         baseline_context = 8192 if spec.slot_id == "bge_m3_embedding" else 4096
         estimate = max(model_mb, spec.estimated_ram_mb * max(1, spec.context_size / baseline_context))
         return int(estimate + MIN_FREE_RAM_MB)
@@ -447,7 +496,7 @@ class AiRuntimeManager:
             return {
                 "slot_id": spec.slot_id,
                 "model_name": spec.display_name,
-                "model_exists": spec.model_path.is_file(),
+                "model_exists": cls._resolve_model_path(spec).is_file(),
                 "port": spec.port,
                 "status": status_code,
                 "running": probe in ("ready", "loading") or managed_alive,

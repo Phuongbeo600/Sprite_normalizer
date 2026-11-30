@@ -30,8 +30,8 @@ from fastapi.staticfiles import StaticFiles
 # ========================================================
 # api_router: Bộ định tuyến chính gom các sub-router v1
 from backend.api import api_router
-# app_paths: Phân giải thư mục bản dựng frontend và nhận diện chế độ Desktop
-from backend.app_paths import get_frontend_dist_dir, is_desktop_mode
+# app_paths: Phân giải thư mục bản dựng frontend
+from backend.app_paths import get_frontend_dist_dir
 # init_db: Hàm tự động khởi tạo và cập nhật bảng CSDL MySQL/SQLite
 from backend.db import SessionLocal, init_db
 # OfflineChatRepository: Khôi phục các tin nhắn kẹt trạng thái `generating` sau khi khởi động lại server
@@ -82,7 +82,6 @@ def get_cors_config() -> dict:
     """
     Xác định cấu hình CORS phù hợp theo môi trường vận hành:
     - Ưu tiên `CORS_ALLOW_ORIGINS` (phân cách bằng dấu phẩy) nếu được cấu hình tường minh.
-    - Chế độ Desktop: chỉ cho phép các origin cục bộ (`127.0.0.1` / `localhost`), chặn truy cập từ web ngoài.
     - Chế độ Dev/Server: giữ nguyên chính sách mặc định hiện tại để không gián đoạn triển khai.
     """
     explicit = os.getenv("CORS_ALLOW_ORIGINS", "").strip()
@@ -90,15 +89,6 @@ def get_cors_config() -> dict:
         origins = [item.strip() for item in explicit.split(",") if item.strip()]
         return {
             "allow_origins": origins,
-            "allow_credentials": True,
-            "allow_methods": ["*"],
-            "allow_headers": ["*"],
-        }
-
-    if is_desktop_mode():
-        return {
-            "allow_origins": [],
-            "allow_origin_regex": r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
             "allow_credentials": True,
             "allow_methods": ["*"],
             "allow_headers": ["*"],
@@ -152,19 +142,6 @@ def get_uvicorn_config() -> dict:
     @returns {dict} Từ điển chứa các đối số truyền vào uvicorn.run().
     """
     port = int(os.getenv("UVICORN_PORT", "8000"))
-
-    if is_desktop_mode():
-        host = os.getenv("UVICORN_HOST", "").strip() or "127.0.0.1"
-        return {
-            "app": "backend.main:app",
-            "host": host,
-            "port": port,
-            "workers": 1,
-            "reload": False,
-            "limit_concurrency": int(os.getenv("UVICORN_LIMIT_CONCURRENCY", "50")),
-            "timeout_keep_alive": int(os.getenv("UVICORN_TIMEOUT_KEEP_ALIVE", "10")),
-            "timeout_graceful_shutdown": int(os.getenv("UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN", "15")),
-        }
 
     app_env = os.getenv("APP_ENV", "development").lower().strip()
     is_prod = app_env in ("production", "prod")

@@ -166,11 +166,32 @@ class TranslationService:
                         if hasattr(trans, 'underlying') and trans.underlying:
                             trans.underlying.sentencizer = sentencizer
 
-                cls._is_initialized = True
+                # Chỉ chốt đã khởi tạo khi đã có gói ngôn ngữ, giúp tự nhận ngay model vừa tải sau đó
+                if installed:
+                    cls._is_initialized = True
             except Exception as err:
                 # Ghi nhận nếu khởi tạo gặp trục trặc nhưng không làm sập tiến trình
                 print(f"[TranslationService] Cảnh báo khởi tạo: {err}")
-                cls._is_initialized = True
+
+    @classmethod
+    def reload(cls) -> None:
+        """
+        Làm mới trạng thái nạp gói ngôn ngữ (gồm cả lru_cache nội bộ của argostranslate)
+        và xóa bộ nhớ đệm sau khi Model Manager cài hoặc xóa gói dịch,
+        giúp người dùng sử dụng ngay mà không cần khởi động lại ứng dụng.
+        """
+        with _init_lock:
+            cls._is_initialized = False
+            if _argos_module is not None:
+                try:
+                    _argos_module.translate.get_installed_languages.cache_clear()
+                except Exception:
+                    pass
+                try:
+                    _argos_module.translate.installed_translates.clear()
+                except Exception:
+                    pass
+        cls.clear_cache()
 
     @classmethod
     def translate(cls, text: str, source_lang: str = "en", target_lang: str = "vi") -> str:

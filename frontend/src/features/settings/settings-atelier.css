@@ -234,42 +234,6 @@
   color: #c084fc;
 }
 
-/* Lưới hiển thị thông số hệ thống */
-.atelier-settings-info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-@media (max-width: 640px) {
-  .atelier-settings-info-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.atelier-settings-info-item {
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: rgba(12, 8, 24, 0.7);
-  border: 1px solid rgba(168, 85, 247, 0.15);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.atelier-settings-info-item strong {
-  font-size: 0.725rem;
-  color: #a39bc2;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.atelier-settings-info-item span {
-  font-size: 0.825rem;
-  color: #ffffff;
-  font-weight: 600;
-}
-
 /* Nút Lưu Cài Đặt Chính */
 .atelier-settings-btn-save {
   display: inline-flex;
@@ -332,3 +296,257 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+
+/* ============================================================================
+   QUẢN LÝ MODEL AI LOCAL (MODEL MANAGER)
+   ============================================================================ */
+.atelier-models-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.atelier-models-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.atelier-models-subtitle {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--atl-text-secondary, var(--text-muted));
+}
+
+.atelier-models-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.atelier-models-resource-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-card, rgba(168, 85, 247, 0.2));
+  color: var(--atl-text-secondary, #d4d4d8);
+}
+
+.atelier-models-storage-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.atelier-models-storage-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--atl-text-primary, #f5f3ff);
+}
+
+.atelier-models-storage-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.atelier-models-storage-input {
+  flex: 1 1 260px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-card, rgba(168, 85, 247, 0.25));
+  background: rgba(12, 10, 24, 0.75);
+  color: var(--atl-text-primary, #f5f3ff);
+  font-size: 0.8rem;
+}
+
+.atelier-models-hint {
+  font-size: 0.75rem;
+  color: #fbbf24;
+}
+
+.atelier-models-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+.atelier-models-notice.success {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+.atelier-models-notice.error {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+.atelier-models-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.atelier-model-item {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-card, rgba(168, 85, 247, 0.2));
+  background: rgba(16, 12, 30, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.atelier-model-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.atelier-model-group {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #c084fc;
+  font-weight: 700;
+}
+
+.atelier-model-name {
+  margin: 2px 0 0;
+  font-size: 0.92rem;
+  color: #ffffff;
+}
+
+.atelier-model-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.atelier-model-badge.status-installed { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+.atelier-model-badge.status-in_use { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.atelier-model-badge.status-downloading,
+.atelier-model-badge.status-verifying { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
+.atelier-model-badge.status-paused { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.atelier-model-badge.status-not_installed { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.atelier-model-badge.status-error { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+
+.atelier-model-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--atl-text-secondary, #cbd5e1);
+  line-height: 1.45;
+}
+
+.atelier-model-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.76rem;
+  color: var(--atl-text-secondary, #94a3b8);
+}
+
+.atelier-model-path {
+  font-size: 0.74rem;
+  color: var(--atl-text-secondary, #94a3b8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.atelier-model-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.atelier-model-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.atelier-model-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9333ea, #c084fc);
+  transition: width 0.25s ease;
+}
+
+.atelier-model-progress-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: #d8b4fe;
+}
+
+.atelier-model-warnings,
+.atelier-model-error-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.atelier-model-warning-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fcd34d;
+}
+
+.atelier-model-error-line {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: #fca5a5;
+}
+
+.atelier-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.atelier-models-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.atelier-models-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.atelier-models-btn.primary { background: #9333ea; color: #ffffff; }
+.atelier-models-btn.secondary { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.15); color: #f5f3ff; }
+.atelier-models-btn.warning { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
+.atelier-models-btn.danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }

@@ -21,8 +21,8 @@ from sqlalchemy.orm import sessionmaker
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Internal modules)
 # ========================================================
-# app_paths: Phân giải đường dẫn tệp .env, tệp SQLite và nhận diện chế độ Desktop
-from backend.app_paths import get_env_file, get_sqlite_db_path, is_desktop_mode
+# app_paths: Phân giải đường dẫn tệp .env và tệp SQLite
+from backend.app_paths import get_env_file, get_sqlite_db_path
 # db_schema: Sở hữu lược đồ và giữ các hàm di chuyển cột được tái xuất.
 from backend.db_schema import (
     bootstrap_schema, ensure_project_columns, ensure_preset_columns, ensure_user_columns,
@@ -34,25 +34,9 @@ from backend.db_schema import (
 # ========================================================
 # (Không áp dụng cho file backend)
 
-# Nạp file cấu hình .env từ thư mục dữ liệu người dùng hoặc thư mục gốc dự án
+# Nạp file cấu hình .env từ thư mục dữ liệu hoặc thư mục gốc dự án
 env_path = get_env_file()
 load_dotenv(dotenv_path=env_path)
-
-# Các biến môi trường nhận diện hệ thống đã cấu hình máy chủ MySQL tường minh
-_MYSQL_ENV_KEYS = (
-    "SPRITE_DB_HOST",
-    "SPRITE_DB_USER",
-    "SPRITE_DB_PASSWORD",
-    "SPRITE_DB_NAME",
-    "MYSQLHOST",
-    "MYSQLUSER",
-    "MYSQLDATABASE",
-)
-
-
-def _has_explicit_mysql_config() -> bool:
-    """Kiểm tra người dùng hoặc máy chủ đã khai báo tường minh thông số kết nối MySQL hay chưa."""
-    return any(bool(os.getenv(key, "").strip()) for key in _MYSQL_ENV_KEYS)
 
 
 def resolve_database_url() -> Any:
@@ -60,8 +44,7 @@ def resolve_database_url() -> Any:
     Xác định URL kết nối CSDL theo môi trường vận hành:
     - Ưu tiên `MYSQL_URL` / `DATABASE_URL` nếu được truyền tường minh (hỗ trợ cả MySQL và SQLite).
     - Hỗ trợ chọn trực tiếp qua `SPRITE_DB_BACKEND=sqlite|mysql`.
-    - Ở chế độ Desktop không cấu hình MySQL: tự động dùng SQLite nhúng trong thư mục dữ liệu người dùng.
-    - Ở chế độ Dev/Server: giữ nguyên mặc định MySQL như hiện tại.
+    - Mặc định sử dụng MySQL theo các biến `SPRITE_DB_*`.
     """
     # Hỗ trợ tự động các biến môi trường của Railway (MYSQL_URL, DATABASE_URL hoặc MYSQLHOST, MYSQLUSER...)
     raw_db_url = (os.getenv("MYSQL_URL") or os.getenv("DATABASE_URL") or "").strip()
@@ -78,10 +61,7 @@ def resolve_database_url() -> Any:
         return raw_db_url
 
     backend_choice = os.getenv("SPRITE_DB_BACKEND", "").strip().lower()
-    use_sqlite = backend_choice == "sqlite" or (
-        backend_choice != "mysql" and is_desktop_mode() and not _has_explicit_mysql_config()
-    )
-    if use_sqlite:
+    if backend_choice == "sqlite":
         sqlite_path = get_sqlite_db_path()
         sqlite_path.parent.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{sqlite_path.as_posix()}"

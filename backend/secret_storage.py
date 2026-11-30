@@ -33,8 +33,8 @@ from typing import Optional
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Quản lý đường dẫn)
 # ========================================================
-# app_paths: Xác định chế độ Desktop và thư mục dữ liệu người dùng để lưu khóa JWT
-from backend.app_paths import get_user_data_dir, is_desktop_mode
+# app_paths: Xác định thư mục dữ liệu để lưu khóa JWT bền vững
+from backend.app_paths import get_user_data_dir
 
 # ========================================================
 # 4. CẤU HÌNH & HẰNG SỐ MÃ HÓA (Constants)
@@ -68,15 +68,14 @@ def is_dpapi_available() -> bool:
 def should_encrypt_local_secrets() -> bool:
     """
     Xác định có bật mã hóa API Key cục bộ bằng Windows DPAPI hay không:
-    - Tôn trọng biến môi trường `SPRITE_ENCRYPT_SECRETS` nếu được cấu hình rõ.
-    - Mặc định bật khi chạy chế độ Desktop trên Windows; tắt ở chế độ Dev/Server để không xáo trộn CSDL dev.
+    - Chỉ bật khi biến môi trường `SPRITE_ENCRYPT_SECRETS=true` trên Windows.
     """
     flag = os.getenv("SPRITE_ENCRYPT_SECRETS", "").strip().lower()
     if flag in _FALSY_VALUES:
         return False
     if flag in _TRUTHY_VALUES:
         return is_dpapi_available()
-    return is_dpapi_available() and is_desktop_mode()
+    return False
 
 
 def _dpapi_encrypt_bytes(raw_bytes: bytes) -> bytes:

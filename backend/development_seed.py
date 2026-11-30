@@ -5,26 +5,25 @@ import os
 from sqlalchemy import text
 
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
-# app_paths: Nhận diện chế độ Desktop/Đóng gói để tự động tắt tài khoản demo mặc định
-from backend.app_paths import is_desktop_mode
+# (Không có phụ thuộc nội bộ)
 
 # 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH
-# Chính sách dữ liệu mẫu tự động tắt trong chế độ Desktop/Production trừ khi bật tường minh.
+# Chính sách dữ liệu mẫu tự động tắt trong chế độ Production trừ khi bật tường minh.
 
 
 def is_demo_accounts_enabled() -> bool:
     """
     Xác định có cho phép khởi tạo và đồng bộ tài khoản demo (`admin/1`, `origin@gmail.com`) hay không:
     - Nếu biến môi trường `SPRITE_ENABLE_DEMO_ACCOUNTS` được đặt tường minh -> tuân theo giá trị đó.
-    - Trong chế độ Desktop, bản đóng gói PyInstaller hoặc `APP_ENV=production` -> mặc định TẮT (`False`).
-    - Trong chế độ Development cục bộ -> mặc định BẬT (`True`) giữ nguyên trải nghiệm phát triển hiện có.
+    - Trong chế độ `APP_ENV=production` -> mặc định TẮT (`False`).
+    - Trong chế độ Development cục bộ -> mặc định BẬT (`True`).
     """
     explicit = os.getenv("SPRITE_ENABLE_DEMO_ACCOUNTS")
     if explicit is not None and explicit.strip() != "":
         return explicit.strip().lower() == "true"
 
     app_env = os.getenv("APP_ENV", "development").strip().lower()
-    if is_desktop_mode() or app_env in {"production", "prod"}:
+    if app_env in {"production", "prod"}:
         return False
     return True
 

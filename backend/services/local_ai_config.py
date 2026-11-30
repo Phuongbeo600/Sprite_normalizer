@@ -56,6 +56,37 @@ class RuntimeSlotSpec:
     start_timeout_seconds: float = 60.0
 
 
+SLOT_MODEL_SOURCES: Dict[str, Tuple[str, str, str]] = {
+    "hunyuan_enhancer": (
+        "models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf",
+        "promptenhancer-7b-Q4_K_M.gguf",
+        "LOCAL_PROMPT_ENHANCER_MODEL_PATH",
+    ),
+    "qwen_chat": (
+        "models/rag_chatbot/llm/Qwen3.5-4B-Q4_K_M.gguf",
+        "Qwen3.5-4B-Q4_K_M.gguf",
+        "OFFLINE_CHAT_MODEL_PATH",
+    ),
+    "bge_m3_embedding": (
+        "models/rag_chatbot/embedding/bge-m3-q8_0.gguf",
+        "bge-m3-q8_0.gguf",
+        "OFFLINE_EMBED_MODEL_PATH",
+    ),
+}
+
+
+def resolve_slot_model_path(slot_id: str) -> Path:
+    """
+    Phân giải động đường dẫn tệp GGUF hiện hành cho một slot AI Local.
+    Giúp nhận diện ngay model vừa tải hoặc thư mục lưu model vừa đổi mà không cần khởi động lại ứng dụng.
+    """
+    source = SLOT_MODEL_SOURCES.get(slot_id)
+    if source:
+        dev_rel, desktop_name, env_var = source
+        return resolve_model_path(dev_rel, desktop_name, env_var=env_var)
+    return SLOT_SPECS[slot_id].model_path
+
+
 SLOT_SPECS: Dict[str, RuntimeSlotSpec] = {
     "hunyuan_enhancer": RuntimeSlotSpec(
         slot_id="hunyuan_enhancer",

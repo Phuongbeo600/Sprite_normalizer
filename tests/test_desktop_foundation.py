@@ -67,8 +67,8 @@ _CLEAN_DB_ENV = {
 class TestDesktopFoundation(unittest.TestCase):
     """Kiểm thử toàn diện 4 trụ cột Giai đoạn 1: Đường dẫn, SQLite, Dependencies và Bảo mật."""
 
-    def test_app_paths_separates_bundle_and_user_data_and_supports_pyinstaller(self):
-        """Chế độ Desktop và PyInstaller tách bạch thư mục chương trình với dữ liệu người dùng và đọc config.json."""
+    def test_app_paths_reads_custom_data_dir_and_config_json(self):
+        """`app_paths` đọc đúng `SPRITE_DATA_DIR` và `models_dir` trong `config.json`."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
             user_dir = tmp_root / "user_data"
@@ -80,47 +80,31 @@ class TestDesktopFoundation(unittest.TestCase):
 
             with patch.dict(
                 os.environ,
-                {"APP_MODE": "desktop", "SPRITE_DATA_DIR": str(user_dir), "SPRITE_MODELS_DIR": ""},
+                {"SPRITE_DATA_DIR": str(user_dir), "SPRITE_MODELS_DIR": ""},
                 clear=False,
             ):
-                self.assertTrue(app_paths.is_desktop_mode())
                 self.assertEqual(app_paths.get_user_data_dir(), user_dir.resolve())
                 self.assertEqual(app_paths.get_sqlite_db_path(), user_dir.resolve() / "sprite_normalizer.db")
                 self.assertEqual(app_paths.get_models_dir(), custom_models.resolve())
                 self.assertEqual(app_paths.get_rag_index_dir(), user_dir.resolve() / "data" / "offline_rag_index")
                 self.assertEqual(app_paths.get_logs_dir(), user_dir.resolve() / "logs")
 
-            # Giả lập chạy trong bản đóng gói PyInstaller (`sys.frozen = True`, `sys._MEIPASS`)
-            fake_meipass = tmp_root / "bundle_internal"
-            fake_exe = tmp_root / "install_dir" / "SpriteNormalizer.exe"
-            with patch.object(sys, "frozen", True, create=True), \
-                 patch.object(sys, "_MEIPASS", str(fake_meipass), create=True), \
-                 patch.object(sys, "executable", str(fake_exe)), \
-                 patch.dict(os.environ, {"APP_MODE": "", "SPRITE_DESKTOP_MODE": ""}, clear=False):
-                self.assertTrue(app_paths.is_frozen_app())
-                self.assertTrue(app_paths.is_desktop_mode())
-                self.assertEqual(app_paths.get_bundle_root(), fake_meipass.resolve())
-                self.assertEqual(app_paths.get_app_install_dir(), fake_exe.parent.resolve())
-
-    def test_database_url_resolution_selects_sqlite_in_desktop_and_keeps_mysql_in_dev(self):
-        """Desktop không có MySQL dùng SQLite; Dev/Server hoặc khi có biến MySQL vẫn giữ nguyên MySQL."""
+    def test_database_url_resolution_switches_explicitly_between_sqlite_and_mysql(self):
+        """`SPRITE_DB_BACKEND=sqlite` chọn SQLite; mặc định hoặc `mysql` giữ nguyên MySQL."""
         with tempfile.TemporaryDirectory() as tmp:
-            data_dir = Path(tmp) / "desktop_data"
-            desktop_env = {**_CLEAN_DB_ENV, "APP_MODE": "desktop", "SPRITE_DATA_DIR": str(data_dir)}
-            with patch.dict(os.environ, desktop_env, clear=False):
+            data_dir = Path(tmp) / "web_data"
+            sqlite_env = {**_CLEAN_DB_ENV, "SPRITE_DB_BACKEND": "sqlite", "SPRITE_DATA_DIR": str(data_dir)}
+            with patch.dict(os.environ, sqlite_env, clear=False):
                 url = str(resolve_database_url())
                 self.assertTrue(url.startswith("sqlite:///"))
                 self.assertIn("sprite_normalizer.db", url)
 
-            # Nếu vẫn ở Desktop nhưng người dùng khai báo MySQL tường minh -> ưu tiên MySQL
-            mysql_env = {**desktop_env, "SPRITE_DB_HOST": "127.0.0.1"}
+            mysql_env = {**_CLEAN_DB_ENV, "SPRITE_DB_BACKEND": "mysql"}
             with patch.dict(os.environ, mysql_env, clear=False):
                 url = str(resolve_database_url())
                 self.assertTrue(url.startswith("mysql+pymysql://"))
 
-            # Ở chế độ Dev mặc định (không đặt APP_MODE=desktop) -> giữ nguyên MySQL
-            dev_env = {**_CLEAN_DB_ENV, "APP_MODE": "development", "SPRITE_DESKTOP_MODE": "false"}
-            with patch.dict(os.environ, dev_env, clear=False):
+            with patch.dict(os.environ, _CLEAN_DB_ENV, clear=False):
                 url = str(resolve_database_url())
                 self.assertTrue(url.startswith("mysql+pymysql://"))
 
@@ -131,8 +115,8 @@ class TestDesktopFoundation(unittest.TestCase):
             engine = create_db_engine(f"sqlite:///{db_file.as_posix()}")
             SessionTest = sessionmaker(bind=engine)
             try:
-                # 1. Bootstrap chế độ Desktop (tắt demo accounts -> không tạo admin/1)
-                with patch.dict(os.environ, {"APP_MODE": "desktop", "SPRITE_ENABLE_DEMO_ACCOUNTS": ""}, clear=False):
+                # 1. Bootstrap chế độ Production (tắt demo accounts -> không tạo admin/1)
+                with patch.dict(os.environ, {"APP_ENV": "production", "SPRITE_ENABLE_DEMO_ACCOUNTS": ""}, clear=False):
                     with engine.begin() as conn:
                         bootstrap_schema(conn)
                         fk_on = conn.execute(text("PRAGMA foreign_keys;")).scalar()
@@ -169,9 +153,9 @@ class TestDesktopFoundation(unittest.TestCase):
                     created_user = user_repo.create(db, username="artist_local", password="hashed_pwd", role="user")
                     proj = project_repo.create(db, name="Game RPG 2D", user_id=created_user["id"])
 
-                    # Lưu API Key trong chế độ Desktop -> được bảo vệ DPAPI trên Windows và giải mã trong suốt khi đọc
+                    # Lưu API Key khi bật SPRITE_ENCRYPT_SECRETS=true -> bảo vệ DPAPI trên Windows và giải mã trong suốt khi đọc
                     raw_key = "AIzaSyDesktopSecretKey987654321"
-                    with patch.dict(os.environ, {"APP_MODE": "desktop", "SPRITE_ENCRYPT_SECRETS": ""}, clear=False):
+                    with patch.dict(os.environ, {"SPRITE_ENCRYPT_SECRETS": "true"}, clear=False):
                         updated = project_repo.update_api_config(
                             db, project_id=proj["id"], api_provider="gemini", gemini_api_key=raw_key
                         )
@@ -247,23 +231,19 @@ class TestDesktopFoundation(unittest.TestCase):
             self.assertEqual(protect_secret(enc, force_dpapi=True), enc)
             self.assertEqual(unprotect_secret(enc), "sk-test-dpapi-secret")
 
-        # 3. Chính sách tắt tài khoản demo trong chế độ Desktop/Production
-        with patch.dict(os.environ, {"APP_MODE": "desktop", "SPRITE_ENABLE_DEMO_ACCOUNTS": ""}, clear=False):
+        # 3. Chính sách tắt tài khoản demo trong chế độ Production
+        with patch.dict(os.environ, {"APP_ENV": "production", "SPRITE_ENABLE_DEMO_ACCOUNTS": ""}, clear=False):
             self.assertFalse(is_demo_accounts_enabled())
-        with patch.dict(os.environ, {"APP_MODE": "development", "APP_ENV": "production", "SPRITE_ENABLE_DEMO_ACCOUNTS": ""}, clear=False):
-            self.assertFalse(is_demo_accounts_enabled())
-        with patch.dict(os.environ, {"APP_MODE": "desktop", "SPRITE_ENABLE_DEMO_ACCOUNTS": "true"}, clear=False):
+        with patch.dict(os.environ, {"APP_ENV": "production", "SPRITE_ENABLE_DEMO_ACCOUNTS": "true"}, clear=False):
             self.assertTrue(is_demo_accounts_enabled())
 
-        # 4. Mạng và CORS chế độ Desktop chỉ mở localhost/127.0.0.1
-        with patch.dict(os.environ, {"APP_MODE": "desktop", "CORS_ALLOW_ORIGINS": "", "UVICORN_HOST": ""}, clear=False):
+        # 4. CORS và Uvicorn tôn trọng biến môi trường tường minh
+        with patch.dict(os.environ, {"CORS_ALLOW_ORIGINS": "http://localhost:5173", "APP_ENV": "development"}, clear=False):
             cors = get_cors_config()
-            self.assertEqual(cors["allow_origins"], [])
-            self.assertIn("127\\.0\\.0\\.1", cors["allow_origin_regex"])
+            self.assertEqual(cors["allow_origins"], ["http://localhost:5173"])
             uv_cfg = get_uvicorn_config()
-            self.assertEqual(uv_cfg["host"], "127.0.0.1")
             self.assertEqual(uv_cfg["workers"], 1)
-            self.assertFalse(uv_cfg["reload"])
+            self.assertTrue(uv_cfg["reload"])
 
     def test_requirements_txt_includes_psutil(self):
         """Đảm bảo `psutil` đã được khai báo trong `backend/requirements.txt` và có thể import."""
