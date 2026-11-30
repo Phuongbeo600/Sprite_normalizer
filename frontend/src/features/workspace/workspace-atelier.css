@@ -494,6 +494,8 @@
    12. KHUNG THẺ GẬP MỞ ACCORDION (COLLAPSIBLE CARDS)
    ============================================================================ */
 .atelier-collapsible-card {
+  /* Ngăn Flexbox ép co chiều cao thẻ làm cắt mất nút khi mở nhiều khung cùng lúc */
+  flex-shrink: 0;
   background: rgba(22, 16, 42, 0.7);
   border: 1px solid rgba(168, 85, 247, 0.2);
   border-radius: 10px;
