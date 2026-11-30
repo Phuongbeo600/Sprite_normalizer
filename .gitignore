@@ -159,7 +159,9 @@ data/skills/
 # 7. TÀI LIỆU HỌC TẬP, AGENT & BẢN XUẤT PDF (Docs & Exported PDFs)
 # ========================================================
 # Toàn bộ thư mục tài liệu dự án (docs/learning/, docs/agent/, PDF, HTML)
-docs/
+docs/*
+# Giữ lại kho kiến thức FAQ dùng chung cho Chatbot RAG (Online & Offline) trên Git
+!docs/knowledge/
 
 # ========================================================
 # 8. BỘ DỮ LIỆU GÁN NHÃN THỦ CÔNG CỤC BỘ (Local Labeling Dataset)

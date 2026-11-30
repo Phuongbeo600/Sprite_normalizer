@@ -42,6 +42,8 @@ from backend.repositories.offline_chat_repository import OfflineChatRepository
 # AiRuntimeManager: Giải phóng an toàn các mô hình RAG Offline (Qwen3.5-4B, BGE-M3) khi tắt máy chủ
 # Manager hiện quản lý cả Hunyuan, chỉ cần một lần dọn toàn bộ tiến trình.
 from backend.services.ai_runtime_manager import AiRuntimeManager
+# get_app_version: Đọc phiên bản ứng dụng thống nhất từ tệp VERSION
+from backend.version import get_app_version
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -76,7 +78,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Sprite Normalizer API",
     description="Backend FastAPI hỗ trợ chuẩn hóa Sprite cho Bài Tập Lớn Trí Tuệ Nhân Tạo (UET)",
-    version="2.0.0",
+    version=get_app_version(),
     lifespan=lifespan
 )
 
