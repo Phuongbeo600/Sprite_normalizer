@@ -24,8 +24,8 @@ function projectApiConfigUrl(projectId) {
  * @param {number} projectId Mã dự án.
  * @returns {Promise<Response>} Phản hồi cấu hình để từng nơi gọi xử lý lỗi.
  */
-export function getProjectApiConfig(projectId) {
-  return fetch(projectApiConfigUrl(projectId), { headers: getAuthHeaders() });
+export function getProjectApiConfig(projectId, { signal } = {}) {
+  return fetch(projectApiConfigUrl(projectId), { headers: getAuthHeaders(), signal });
 }
 
 /**

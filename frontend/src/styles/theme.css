@@ -62,14 +62,14 @@
 
 /* Token Atelier giữ phạm vi và giá trị gốc của khung ứng dụng. */
 .atelier-app-layout {
-  /* Bảng màu Nền Sâu (Obsidian & Midnight Purple) */
+  /* Bảng màu Nền Kính Trong Suốt Xuyên Nền (Obsidian & Midnight Purple Glass) */
   --atl-void: #06040c;
   --atl-bg-app: #090614;
-  --atl-bg-sidebar: rgba(12, 8, 24, 0.82);
-  --atl-bg-panel: rgba(18, 13, 34, 0.75);
-  --atl-bg-card: rgba(24, 17, 44, 0.65);
-  --atl-bg-card-hover: rgba(36, 25, 64, 0.85);
-  --atl-bg-input: rgba(14, 10, 26, 0.88);
+  --atl-bg-sidebar: rgba(16, 11, 34, 0.38);
+  --atl-bg-panel: rgba(16, 11, 34, 0.42);
+  --atl-bg-card: rgba(16, 11, 34, 0.44);
+  --atl-bg-card-hover: rgba(28, 18, 54, 0.58);
+  --atl-bg-input: rgba(12, 9, 24, 0.62);
 
   /* Bảng màu Thạch Anh & Điểm Nhấn Ma Thuật */
   --atl-amethyst: #9333ea;

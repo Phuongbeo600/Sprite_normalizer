@@ -20,9 +20,11 @@ from pathlib import Path
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 # ========================================================
 # fastapi: Framework web API hiệu năng cao
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 # CORSMiddleware: Cấu hình cho phép kết nối chéo nguồn giữa React và FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+# FileResponse: Phục vụ tệp ảnh hình nền tĩnh lưu cố định trong backend/assets
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 # ========================================================
@@ -30,8 +32,8 @@ from fastapi.staticfiles import StaticFiles
 # ========================================================
 # api_router: Bộ định tuyến chính gom các sub-router v1
 from backend.api import api_router
-# app_paths: Phân giải thư mục bản dựng frontend
-from backend.app_paths import get_frontend_dist_dir
+# app_paths: Phân giải thư mục gốc dự án và bản dựng frontend
+from backend.app_paths import get_bundle_root, get_frontend_dist_dir
 # init_db: Hàm tự động khởi tạo và cập nhật bảng CSDL MySQL/SQLite
 from backend.db import SessionLocal, init_db
 # OfflineChatRepository: Khôi phục các tin nhắn kẹt trạng thái `generating` sau khi khởi động lại server
@@ -110,6 +112,32 @@ app.add_middleware(
 
 # Đăng ký các router từ api/
 app.include_router(api_router)
+
+
+@app.get("/api/assets/wallpaper", tags=["Root"])
+async def get_app_wallpaper():
+    """Phục vụ ảnh nền Pixel Art bên ngoài lâu đài (màn hình ngoài dự án)."""
+    wallpaper_path = get_bundle_root() / "backend" / "assets" / "wallpaper" / "atelier-castle.jpg"
+    if not wallpaper_path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nền hệ thống.")
+    return FileResponse(
+        wallpaper_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/api/assets/wallpaper/project", tags=["Root"])
+async def get_project_wallpaper():
+    """Phục vụ ảnh nền Pixel Art đại sảnh lâu đài khi người dùng mở vào bên trong một dự án."""
+    wallpaper_path = get_bundle_root() / "backend" / "assets" / "wallpaper" / "atelier-hall.jpg"
+    if not wallpaper_path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nền dự án.")
+    return FileResponse(
+        wallpaper_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/health", tags=["Root"])

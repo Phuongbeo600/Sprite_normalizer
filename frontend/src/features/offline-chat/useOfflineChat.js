@@ -63,15 +63,15 @@ export function useOfflineChat() {
   const loadAbortRef = useRef(null);
   const activeSessionIdRef = useRef(null);
 
-  /** Tải mới trạng thái model, RAM khả dụng và thống kê kho tri thức. */
+  /** Tải mới trạng thái model/API (Local hoặc Online) và thống kê kho tri thức. */
   const refreshStatus = async (signal) => {
-    if (mode !== 'local') return;
+    if (!mode) return;
     try {
       const data = await fetchOfflineChatStatus({ signal });
       if (!signal?.aborted) setStatusData(data);
     } catch (err) {
       if (!signal?.aborted) {
-        setErrorMsg(err.message || 'Không thể đọc trạng thái Chatbot RAG Offline.');
+        setErrorMsg(err.message || 'Không thể đọc trạng thái Trợ lý AI.');
       }
     }
   };
@@ -154,7 +154,7 @@ export function useOfflineChat() {
 
   /** Đồng bộ tăng dần hoặc xây dựng lại toàn bộ chỉ mục vector từ docs/knowledge/. */
   const handleReindex = async (forceRebuild = false) => {
-    if (unavailableMessage) { setErrorMsg(unavailableMessage); return; }
+    if (!mode) { setErrorMsg(unavailableMessage || 'Chưa đọc được chế độ AI.'); return; }
     if (reindexing || isStreaming) return;
     setReindexing(true);
     setErrorMsg('');
@@ -272,7 +272,7 @@ export function useOfflineChat() {
   const handleSendMessage = async (customQuery) => {
     const cleanMessage = (typeof customQuery === 'string' ? customQuery : inputText).trim();
     if (!cleanMessage || isStreaming) return;
-    if (unavailableMessage) { setErrorMsg(unavailableMessage); return; }
+    if (!mode) { setErrorMsg(unavailableMessage || 'Chưa đọc được chế độ AI.'); return; }
 
     const targetSessionId = activeSessionIdRef.current;
     const requestId = createRequestId();

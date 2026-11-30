@@ -10,7 +10,7 @@ from backend.repositories.user_repository import UserRepository
 # 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH (Lỗi nghiệp vụ Online)
 ONLINE_NOT_CONFIGURED_CODE = "AI_ONLINE_NOT_CONFIGURED"
 ONLINE_NOT_CONFIGURED_MESSAGE = (
-    "Chế độ Online chưa được cấu hình API. Vui lòng chọn chế độ Nhà phát triển (Local) trong Cài đặt để sử dụng AI hiện tại."
+    "Gợi ý prompt và chatbot Online chưa được tích hợp. Chọn chế độ Nhà phát triển (Local) để sử dụng hai chức năng này."
 )
 
 

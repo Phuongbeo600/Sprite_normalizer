@@ -7,7 +7,7 @@ export const AI_MODES = [
     value: 'online',
     title: 'Mặc định',
     label: 'Online API',
-    description: 'Dịch thuật, gợi ý prompt và chatbot qua Internet. Chưa cấu hình API.',
+    description: 'Dịch Anh ↔ Việt, gợi ý prompt và Chatbot RAG qua Groq & Cloudflare Workers AI.',
   },
   {
     value: 'local',
@@ -17,4 +17,4 @@ export const AI_MODES = [
   },
 ];
 
-export const AI_ONLINE_NOT_CONFIGURED = 'Online chưa được cấu hình API. Chọn Nhà phát triển (Local) trong Cài đặt để sử dụng AI hiện tại.';
+export const AI_ONLINE_NOT_CONFIGURED = 'Tính năng này chỉ khả dụng ở chế độ AI Local.';

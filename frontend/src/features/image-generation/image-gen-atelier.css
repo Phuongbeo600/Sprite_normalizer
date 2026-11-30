@@ -31,12 +31,14 @@
   justify-content: space-between;
   gap: 16px;
   padding: 16px 22px;
-  background: rgba(18, 13, 34, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(16, 11, 34, 0.40);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
   border-radius: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 16px 36px rgba(2, 1, 10, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   flex-wrap: wrap;
 }
 
@@ -201,16 +203,18 @@
 
 /* Khung Soạn Thảo Prompt */
 .atelier-gen-card {
-  background: rgba(18, 13, 34, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--atl-border-amethyst, rgba(168, 85, 247, 0.18));
+  background: rgba(16, 11, 34, 0.42);
+  backdrop-filter: blur(8px) saturate(135%);
+  -webkit-backdrop-filter: blur(8px) saturate(135%);
+  border: 1px solid rgba(216, 180, 254, 0.30);
   border-radius: 14px;
   padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 18px 40px rgba(2, 1, 10, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   transition: border-color 0.2s ease;
 }
 
@@ -258,8 +262,8 @@
   width: 100%;
   padding: 12px 14px;
   border-radius: 10px;
-  background: rgba(10, 7, 20, 0.85);
-  border: 1px solid rgba(168, 85, 247, 0.18);
+  background: rgba(10, 7, 22, 0.48);
+  border: 1px solid rgba(216, 180, 254, 0.24);
   color: #ffffff;
   font-family: inherit;
   font-size: 0.85rem;

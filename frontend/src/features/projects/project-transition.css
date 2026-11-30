@@ -1,0 +1,17 @@
+/* Chuyển cảnh ngắn, dùng bảng màu Atelier hiện có. */
+.project-transition { position: fixed; inset: 0; z-index: 12000; display: grid; place-items: center; padding: 24px; background: var(--atl-bg-app); color: var(--atl-text-primary); outline: none; animation: project-transition-enter 120ms ease-out both; }
+.project-transition.is-leaving { animation: project-transition-exit var(--project-transition-exit) ease-in both; }
+.project-transition-content { width: min(100%, 460px); text-align: center; }
+.project-transition-mark { display: grid; place-items: center; width: 96px; height: 96px; margin: 0 auto 24px; background: var(--atl-amethyst-soft); border: 1px solid var(--atl-border-amethyst); border-radius: var(--atl-r-lg); }
+.project-transition h2 { margin: 0 0 12px; font-size: clamp(1.25rem, 3vw, 1.8rem); overflow-wrap: anywhere; }
+.project-transition p { margin: 0; font-size: 0.9rem; line-height: 1.7; color: var(--atl-text-secondary); }
+.project-transition-dots { display: flex; justify-content: center; gap: 7px; margin-top: 24px; }
+.project-transition-dots i { width: 5px; height: 5px; background: var(--atl-amethyst-light); animation: project-transition-pulse 800ms ease-in-out infinite alternate; }
+.project-transition-dots i:nth-child(2) { animation-delay: 120ms; }
+.project-transition-dots i:nth-child(3) { animation-delay: 240ms; }
+.project-transition-back { margin-top: 24px; padding: 10px 16px; border: 1px solid var(--atl-border-amethyst); border-radius: var(--atl-r-sm); background: var(--atl-bg-card); color: var(--atl-text-primary); cursor: pointer; font: inherit; }
+.project-transition-back:focus-visible { outline: 2px solid var(--atl-amethyst-light); outline-offset: 4px; }
+@keyframes project-transition-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes project-transition-exit { from { opacity: 1; } to { opacity: 0; } }
+@keyframes project-transition-pulse { from { opacity: 0.3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .project-transition, .project-transition.is-leaving { animation: none; } .project-transition-dots i { animation: none; } }

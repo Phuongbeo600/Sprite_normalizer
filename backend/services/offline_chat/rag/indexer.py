@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # ========================================================
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
@@ -38,6 +38,7 @@ from backend.services.offline_chat.rag.embedding_service import EmbeddingService
 # 4. CẤU HÌNH & HẰNG SỐ HỆ THỐNG (Knowledge & Index Paths)
 # ========================================================
 INDEX_SCHEMA_VERSION = 1
+DEFAULT_LOCAL_EMBEDDING_PROVIDER = "local_llama_cpp"
 DEFAULT_KNOWLEDGE_DIR = get_knowledge_dir()
 DEFAULT_INDEX_DIR = get_rag_index_dir()
 
@@ -71,11 +72,18 @@ class KnowledgeIndexer:
         index_dir: Optional[Path] = None,
         max_chunk_chars: int = DEFAULT_MAX_CHUNK_CHARS,
         overlap_chars: int = DEFAULT_OVERLAP_CHARS,
+        *,
+        embedding_provider: str = DEFAULT_LOCAL_EMBEDDING_PROVIDER,
+        embedding_model_id: Optional[str] = None,
+        embed_texts_fn: Optional[Callable[[List[str]], np.ndarray]] = None,
     ) -> None:
         self.knowledge_dir = _resolve_knowledge_dir(knowledge_dir)
         self.index_dir = _resolve_index_dir(index_dir)
         self.max_chunk_chars = int(max_chunk_chars)
         self.overlap_chars = int(overlap_chars)
+        self.embedding_provider = (embedding_provider or DEFAULT_LOCAL_EMBEDDING_PROVIDER).strip()
+        self.embedding_model_id = (embedding_model_id or EmbeddingService.MODEL_ID).strip()
+        self._embed_texts_fn = embed_texts_fn
         self.vectors_path = self.index_dir / "vectors.npz"
         self.metadata_path = self.index_dir / "metadata.json"
 
@@ -94,8 +102,8 @@ class KnowledgeIndexer:
             docs[rel] = (doc_hash, text)
         return docs
 
-    def _is_metadata_compatible(self, meta: Dict[str, Any], vector_count: int) -> bool:
-        """Kiểm tra metadata đã lưu có khớp model embedding, tham số chunk và số hàng vector không."""
+    def _is_metadata_compatible(self, meta: Dict[str, Any], vector_count: int, vector_dim: int = 0) -> bool:
+        """Kiểm tra metadata đã lưu có khớp provider, model, số chiều vector và tham số chunk không."""
         chunks = meta.get("chunks")
         if not isinstance(chunks, list):
             return False
@@ -103,7 +111,13 @@ class KnowledgeIndexer:
             return False
         if meta.get("schema_version") != INDEX_SCHEMA_VERSION:
             return False
-        if meta.get("embedding_model_id") != EmbeddingService.MODEL_ID:
+        # Giữ tương thích ngược cho chỉ mục Local cũ chưa ghi trường embedding_provider
+        saved_provider = meta.get("embedding_provider") or DEFAULT_LOCAL_EMBEDDING_PROVIDER
+        if saved_provider != self.embedding_provider:
+            return False
+        if meta.get("embedding_model_id") != self.embedding_model_id:
+            return False
+        if vector_count > 0 and meta.get("embedding_dim") != vector_dim:
             return False
         if meta.get("chunk_max_chars") != self.max_chunk_chars:
             return False
@@ -130,7 +144,8 @@ class KnowledgeIndexer:
         if vectors.ndim != 2:
             vectors = np.zeros((0, 0), dtype=np.float32) if vectors.size == 0 else vectors.reshape(len(vectors), -1)
 
-        if not self._is_metadata_compatible(meta, int(vectors.shape[0])):
+        vec_dim = int(vectors.shape[1]) if vectors.ndim == 2 and vectors.shape[0] > 0 else 0
+        if not self._is_metadata_compatible(meta, int(vectors.shape[0]), vec_dim):
             return np.zeros((0, 0), dtype=np.float32), [], {"incompatible": True, **meta}
 
         return vectors, meta["chunks"], meta
@@ -152,7 +167,8 @@ class KnowledgeIndexer:
         np.savez_compressed(tmp_vec, embeddings=arr)
         meta_payload = {
             "schema_version": INDEX_SCHEMA_VERSION,
-            "embedding_model_id": EmbeddingService.MODEL_ID,
+            "embedding_provider": self.embedding_provider,
+            "embedding_model_id": self.embedding_model_id,
             "embedding_dim": int(arr.shape[1]) if arr.ndim == 2 and arr.shape[0] > 0 else 0,
             "chunk_max_chars": self.max_chunk_chars,
             "chunk_overlap_chars": self.overlap_chars,
@@ -181,7 +197,8 @@ class KnowledgeIndexer:
             "index_exists": has_index,
             "index_compatible": compatible,
             "needs_sync": needs_sync,
-            "embedding_model_id": EmbeddingService.MODEL_ID,
+            "embedding_provider": self.embedding_provider,
+            "embedding_model_id": self.embedding_model_id,
         }
 
     def sync_index(self, force_rebuild: bool = False) -> Dict[str, Any]:
@@ -271,7 +288,8 @@ class KnowledgeIndexer:
                     flat_chunks.extend(doc_chunks)
                     offsets.append((rel_path, start, len(flat_chunks)))
 
-                new_matrix = EmbeddingService.embed_texts([c["content"] for c in flat_chunks])
+                embed_fn = self._embed_texts_fn or EmbeddingService.embed_texts
+                new_matrix = embed_fn([c["content"] for c in flat_chunks])
                 for rel_path, start, end in offsets:
                     newly_embedded_by_doc[rel_path] = [
                         (flat_chunks[pos], new_matrix[pos]) for pos in range(start, end)

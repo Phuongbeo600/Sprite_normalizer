@@ -32,7 +32,7 @@ import { useAiMode } from '../ai-settings/useAiMode';
  *
  * @returns {Object} Trạng thái AI Local, nội dung gợi ý SSE và các hàm điều khiển.
  */
-export function useLocalPromptEnhancer() {
+export function useLocalPromptEnhancer({ projectId } = {}) {
   const { mode, unavailableMessage } = useAiMode();
   const [enhancerStatus, setEnhancerStatus] = useState({
     running: false,
@@ -58,6 +58,7 @@ export function useLocalPromptEnhancer() {
     resetTargetLang: resetSuggestionTargetLang,
     handleToggleTranslate: handleToggleTranslateSuggestion,
   } = useBidirectionalTranslation({
+    projectId,
     text: suggestionText,
     onTextChange: setSuggestionText,
     defaultTargetLang: 'vi',
@@ -136,7 +137,7 @@ export function useLocalPromptEnhancer() {
 
   /**
    * Kích hoạt luồng SSE nâng cao mô tả nhân vật từ chữ người dùng nhập.
-   * Tự động bật cổng 8080 nếu đang tắt để tránh thao tác rườm rà.
+   * Dùng chung pipeline SSE cho cả AI Online (Groq) và AI Local (cổng 8080).
    *
    * @param {string} rawPrompt Văn bản mô tả gốc trong ô nhập liệu.
    * @param {string|null} [stylePreset=null] Phong cách tham chiếu tùy chọn.
@@ -144,8 +145,12 @@ export function useLocalPromptEnhancer() {
   const handleEnhancePrompt = async (rawPrompt, stylePreset = null) => {
     const cleanPrompt = (rawPrompt || '').trim();
     if (!cleanPrompt || enhancing || togglingEnhancer) return;
-    if (unavailableMessage) { setEnhanceError(unavailableMessage); return; }
+    if (!mode) {
+      setEnhanceError(unavailableMessage || 'Chưa đọc được chế độ AI. Vui lòng thử lại.');
+      return;
+    }
 
+    const isOnline = mode === 'online';
     const controller = new AbortController();
     streamControllerRef.current = controller;
     setEnhancing(true);
@@ -153,21 +158,23 @@ export function useLocalPromptEnhancer() {
     setSuggestionText('');
     resetSuggestionTargetLang('vi');
     setEnhancePhase('connecting');
-    setEnhancePhaseMsg('Đang kết nối AI Local...');
+    setEnhancePhaseMsg(isOnline ? 'Đang kết nối AI Online...' : 'Đang kết nối AI Local...');
 
     await streamEnhancePromptApi({
       prompt: cleanPrompt,
       stylePreset,
-      autoStart: true,
+      autoStart: !isOnline,
       signal: controller.signal,
       onStatus: (phase, message) => {
         if (streamControllerRef.current !== controller) return;
         setEnhancePhase(phase);
         setEnhancePhaseMsg(message);
-        if (phase === 'loading_model') {
-          setEnhancerStatus((prev) => ({ ...prev, running: true, ready: false, message }));
-        } else if (phase === 'streaming') {
-          setEnhancerStatus((prev) => ({ ...prev, running: true, ready: true }));
+        if (!isOnline) {
+          if (phase === 'loading_model') {
+            setEnhancerStatus((prev) => ({ ...prev, running: true, ready: false, message }));
+          } else if (phase === 'streaming') {
+            setEnhancerStatus((prev) => ({ ...prev, running: true, ready: true }));
+          }
         }
       },
       onChunk: (chunkText) => {
@@ -176,7 +183,7 @@ export function useLocalPromptEnhancer() {
       },
       onError: (errMsg) => {
         if (streamControllerRef.current !== controller) return;
-        setEnhanceError(errMsg || 'Không thể nhận gợi ý từ AI Local.');
+        setEnhanceError(errMsg || (isOnline ? 'Không thể nhận gợi ý từ AI Online.' : 'Không thể nhận gợi ý từ AI Local.'));
         setEnhancing(false);
         setEnhancePhase('');
         streamControllerRef.current = null;

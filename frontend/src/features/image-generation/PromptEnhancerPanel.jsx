@@ -79,18 +79,18 @@ export default function PromptEnhancerPanel({
                     onClick={onToggleTranslate}
                     disabled={translating}
                     title={translateTargetLang === 'vi'
-                      ? 'Dịch gợi ý AI Local sang Tiếng Việt để đọc nhanh (lưu đệm RAM)'
-                      : 'Đổi lại bản gốc Tiếng Anh của AI Local (lấy tức thì từ RAM)'}
+                      ? `Dịch gợi ý ${aiMode === 'online' ? 'AI Online' : 'AI Local'} sang Tiếng Việt để đọc nhanh (lưu đệm RAM)`
+                      : `Đổi lại bản gốc Tiếng Anh của ${aiMode === 'online' ? 'AI Online' : 'AI Local'} (lấy tức thì từ RAM)`}
                   >
                     {translating ? (
                       <>
                         <RefreshCw size={12} className="spin" />
-                        <span>Đang dịch...</span>
+                        <span>Đang dịch · {aiMode === 'online' ? 'Online' : 'Local'}…</span>
                       </>
                     ) : (
                       <>
                         <Languages size={12} />
-                        <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'}</span>
+                        <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'} · {aiMode === 'online' ? 'Online' : 'Local'}</span>
                       </>
                     )}
                   </button>
@@ -111,7 +111,7 @@ export default function PromptEnhancerPanel({
                 className="atelier-gen-enhancer-btn retry"
                 onClick={onRetry}
                 disabled={translating}
-                title="Yêu cầu AI Local gợi ý lại phương án khác"
+                title={`Yêu cầu ${aiMode === 'online' ? 'AI Online' : 'AI Local'} gợi ý lại phương án khác`}
               >
                 <RotateCcw size={12} /> Thử lại
               </button>
@@ -152,7 +152,9 @@ export default function PromptEnhancerPanel({
           <span>
             {suggestionText || (enhancePhase === 'loading_model'
               ? 'Đang khởi chạy llama-server và nạp mô hình 4.3 GB vào RAM (chỉ mất vài giây ở lần đầu)...'
-              : 'Đang chờ AI Local bắt đầu viết gợi ý...')}
+              : (aiMode === 'online'
+                ? 'Đang chờ AI Online bắt đầu viết gợi ý...'
+                : 'Đang chờ AI Local bắt đầu viết gợi ý...'))}
           </span>
           {enhancing && <span className="atelier-gen-enhancer-cursor" aria-hidden="true" />}
         </div>

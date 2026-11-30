@@ -209,5 +209,102 @@ class TestLocalPromptEnhancerApi(unittest.TestCase):
         self.assertIn("data: [DONE]", body)
 
 
+class TestOnlinePromptEnhancer(unittest.TestCase):
+    """Kiểm thử gợi ý prompt Online qua Groq SSE (không nạp Local, bỏ suy luận, không fallback Offline)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    @patch("backend.services.ai_runtime_manager.AiRuntimeManager.use_slot", side_effect=AssertionError("Không được nạp Local"))
+    @patch("backend.providers.groq_translation_provider.requests.post")
+    def test_online_stream_chi_lay_content_bo_reasoning_va_khong_gui_template_anh(self, mock_post, _mock_slot):
+        """Groq được gọi với stream=true, bỏ qua delta.reasoning và <think>, không gửi template tạo ảnh."""
+        sse_lines = [
+            'data: {"choices": [{"delta": {"reasoning": "suy luan noi bo"}}]}',
+            'data: {"choices": [{"delta": {"content": "<think>nhap</think>Character: Ice queen.\\n"}}]}',
+            'data: {"choices": [{"delta": {"content": "Physical Appearance: Pale skin, icy blue eyes.\\n"}}]}',
+            'data: {"choices": [{"delta": {"content": "Clothing: Deep blue frost cloak.\\n"}}]}',
+            'data: {"choices": [{"delta": {"content": "Accessories: Ice crystal crown."}}]}',
+            "data: [DONE]",
+        ]
+        fake_resp = MagicMock(status_code=200)
+        fake_resp.iter_lines.return_value = iter(sse_lines)
+        mock_post.return_value = fake_resp
+
+        out = "".join(
+            LocalPromptEnhancerService.stream_enhance_prompt_online(
+                "Nữ hoàng băng giá",
+                configuration={"api_key": "gsk_test_key"},
+            )
+        )
+        self.assertEqual(
+            out,
+            "Character: Ice queen.\n"
+            "Physical Appearance: Pale skin, icy blue eyes.\n"
+            "Clothing: Deep blue frost cloak.\n"
+            "Accessories: Ice crystal crown.",
+        )
+        fake_resp.close.assert_called_once()
+        sent_payload = mock_post.call_args.kwargs["json"]
+        self.assertEqual(sent_payload["model"], "openai/gpt-oss-20b")
+        self.assertTrue(sent_payload["stream"])
+        self.assertFalse(sent_payload["include_reasoning"])
+        # Đảm bảo không gửi template tạo ảnh Sprite Sheet 3x5
+        joined_messages = " ".join(m["content"] for m in sent_payload["messages"])
+        self.assertNotIn("3x5", joined_messages)
+        self.assertNotIn("ANATOMICAL PROPORTIONS", joined_messages)
+
+    @patch("backend.api.v1.image_gen.LocalPromptEnhancerService.get_status", side_effect=AssertionError("Không được kiểm tra Local"))
+    @patch("backend.api.v1.image_gen.LocalPromptEnhancerService.stream_enhance_prompt", side_effect=AssertionError("Không được fallback Local"))
+    @patch("backend.api.v1.image_gen.LocalPromptEnhancerService.stream_enhance_prompt_online")
+    def test_api_stream_online_dung_chung_sse_contract_va_khong_chay_local(self, mock_online, _mock_local, _mock_status):
+        """Endpoint /enhance-prompt/stream với ai_mode='online' phát đúng SSE contract và không chạm Local."""
+        from backend.api.ai_mode_dependencies import get_ai_execution_user
+
+        mock_online.return_value = iter(["Character: ", "Ice queen."])
+        app.dependency_overrides[get_ai_execution_user] = lambda: {"id": 1, "ai_mode": "online"}
+        try:
+            with self.client.stream(
+                "POST",
+                "/api/image-gen/enhance-prompt/stream",
+                json={"prompt": "Nữ hoàng băng giá", "auto_start": False},
+            ) as resp:
+                self.assertEqual(resp.status_code, 200)
+                body = "".join(resp.iter_text())
+        finally:
+            app.dependency_overrides.pop(get_ai_execution_user, None)
+
+        self.assertNotIn("loading_model", body)
+        self.assertIn('"status": "streaming"', body)
+        self.assertIn('"text": "Character: "', body)
+        self.assertIn('"text": "Ice queen."', body)
+        self.assertIn("data: [DONE]", body)
+
+    @patch("backend.api.v1.image_gen.LocalPromptEnhancerService.stream_enhance_prompt", side_effect=AssertionError("Không được fallback Local"))
+    @patch("backend.providers.groq_translation_provider.requests.post")
+    def test_api_stream_online_loi_groq_tra_sse_error_khong_fallback(self, mock_post, _mock_local):
+        """Khi Groq trả lỗi 429, SSE trả thông báo lỗi và [DONE], tuyệt đối không chuyển sang Offline."""
+        from backend.api.ai_mode_dependencies import get_ai_execution_user
+
+        fake_resp = MagicMock(status_code=429)
+        mock_post.return_value = fake_resp
+        app.dependency_overrides[get_ai_execution_user] = lambda: {"id": 1, "ai_mode": "online"}
+        try:
+            with self.client.stream(
+                "POST",
+                "/api/image-gen/enhance-prompt/stream",
+                json={"prompt": "Nữ hoàng băng giá", "auto_start": False},
+            ) as resp:
+                self.assertEqual(resp.status_code, 200)
+                body = "".join(resp.iter_text())
+        finally:
+            app.dependency_overrides.pop(get_ai_execution_user, None)
+
+        self.assertIn('"error":', body)
+        self.assertIn("hạn mức", body)
+        self.assertIn("data: [DONE]", body)
+
+
 if __name__ == "__main__":
     unittest.main()

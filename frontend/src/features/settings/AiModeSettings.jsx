@@ -34,7 +34,7 @@ export default function AiModeSettings() {
       <p className="ai-mode-feedback" role="status">
         {loading ? 'Đang đọc cấu hình...' : saving ? 'Đang lưu chế độ...' : mode ? 'Lựa chọn đã lưu theo tài khoản. Áp dụng từ yêu cầu AI tiếp theo.' : ''}
       </p>
-      {mode === 'online' && <p>Khung Online đã sẵn sàng để tích hợp API sau. Hiện chưa có chức năng AI Online nào được kết nối.</p>}
+      {mode === 'online' && <p>Dịch Online qua Groq đã sẵn sàng, không cần nhập khóa. Gợi ý prompt và chatbot Online sẽ được tích hợp sau.</p>}
       {error && <div role="alert" className="ai-mode-error"><span>{error}</span><button type="button" onClick={reload} disabled={loading || saving}>Tải lại cấu hình</button></div>}
     </section>
   );

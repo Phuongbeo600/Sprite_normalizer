@@ -25,6 +25,7 @@ import anyio
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Concurrency, Runtime Manager & Service)
 # ========================================================
 from backend.api.load_control import ai_chat_concurrency
+from backend.providers.base import AiProviderError
 from backend.services.ai_runtime_manager import AiRuntimeManager
 from backend.api.local_ai_stream import LocalAiStreamingResponse, local_ai_stream, run_local_ai_step
 from backend.services.offline_chat.offline_chat_service import OfflineChatService
@@ -78,6 +79,7 @@ def build_offline_chat_sse_response(
     session_id = int(session_obj["id"])
     assistant_msg_id = int(turn["assistant_message_id"])
     db_history: List[Dict[str, str]] = turn.get("history") or []
+    is_online = getattr(service, "mode", "local") == "online"
     sentinel = object()
 
     @local_ai_stream
@@ -117,12 +119,15 @@ def build_offline_chat_sse_response(
                 yield "data: [DONE]\n\n"
                 return
 
-            yield sse_event({"status": "retrieving", "message": "Đang truy xuất tài liệu từ kho tri thức offline..."})
+            yield sse_event({
+                "status": "retrieving",
+                "message": "Đang truy xuất tài liệu từ kho tri thức..." if is_online else "Đang truy xuất tài liệu từ kho tri thức offline...",
+            })
             retrieval = await run_local_ai_step(service.prepare_rag_context, clean_message, db_history, top_k, similarity_threshold)
 
             if retrieval.status in ("empty_kb", "no_relevant_docs"):
                 reply = (
-                    "Kho tri thức offline (`docs/knowledge/`) hiện chưa có tài liệu hoặc chỉ mục còn trống. "
+                    "Kho tri thức (`docs/knowledge/`) hiện chưa có tài liệu hoặc chỉ mục còn trống. "
                     "Hãy bổ sung tài liệu Markdown vào `docs/knowledge/` và bấm cập nhật chỉ mục để tôi có dữ liệu trả lời."
                     if retrieval.status == "empty_kb"
                     else "Chưa tìm thấy đoạn tài liệu phù hợp trong kho tri thức hiện tại cho câu hỏi này, nên tôi không tự suy đoán thông tin. Bạn có thể hỏi cụ thể hơn hoặc bổ sung tài liệu vào `docs/knowledge/`."
@@ -143,11 +148,15 @@ def build_offline_chat_sse_response(
                 final_status = "cancelled"
                 return
 
-            if not (await run_in_threadpool(AiRuntimeManager.get_slot_status, "qwen_chat")).get("ready"):
-                yield sse_event({"status": "loading_model", "message": "Đang nạp Qwen3.5-4B vào RAM..."})
+            if is_online:
+                yield sse_event({"status": "streaming", "message": "Trợ lý Online đang trả lời..."})
+                sync_iter = await run_local_ai_step(service.stream_online_llm_answer, messages)
+            else:
+                if not (await run_in_threadpool(AiRuntimeManager.get_slot_status, "qwen_chat")).get("ready"):
+                    yield sse_event({"status": "loading_model", "message": "Đang nạp Qwen3.5-4B vào RAM..."})
 
-            yield sse_event({"status": "streaming", "message": "Qwen3.5-4B đang trả lời..."})
-            sync_iter = await run_local_ai_step(service.stream_llm_answer, messages)
+                yield sse_event({"status": "streaming", "message": "Qwen3.5-4B đang trả lời..."})
+                sync_iter = await run_local_ai_step(service.stream_llm_answer, messages)
 
             while True:
                 if await _is_client_disconnected(http_request):
@@ -161,6 +170,11 @@ def build_offline_chat_sse_response(
 
             await run_in_threadpool(_commit_final, final_status)
             yield sse_event({"status": final_status})
+            yield "data: [DONE]\n\n"
+        except AiProviderError as exc:
+            final_status = "failed"
+            await run_in_threadpool(_commit_final, "failed", f"Lỗi API Online: {exc.message}")
+            yield sse_event({"status": "failed", "error": exc.message})
             yield "data: [DONE]\n\n"
         except Exception as exc:
             final_status = "failed"

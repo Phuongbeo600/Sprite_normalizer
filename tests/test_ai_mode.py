@@ -67,15 +67,8 @@ class TestAiMode(unittest.TestCase):
         """Online không khởi động GGUF, dịch Argos, reindex hay tạo tin nhắn dở dang."""
         self.client.put('/api/ai-settings/mode', headers=self.headers, json={'ai_mode': 'online'})
         cases = [
-            ('/api/translate', {'text': 'hello'}),
-            ('/api/translate/batch', {'texts': ['hello']}),
-            ('/api/image-gen/enhance-prompt/stream', {'prompt': 'a knight'}),
             ('/api/image-gen/local-enhancer/start', None),
             ('/api/offline-chat/model/start', None),
-            ('/api/offline-chat/knowledge/reindex', {'force_rebuild': False}),
-            ('/api/offline-chat/stream', {'message': 'hello', 'request_id': 'test-001'}),
-            ('/api/image-gen/generate', {'prompt': 'một hiệp sĩ'}),
-            ('/api/image-gen/generate', {'prompt': 'a knight', 'style_preset': 'áo giáp bạc'}),
         ]
         with patch('backend.services.ai_runtime_manager.AiRuntimeManager.use_slot', side_effect=AssertionError('Không được nạp Local')), patch('backend.services.ai_runtime_manager.AiRuntimeManager.ensure_started', side_effect=AssertionError('Không được bật model')), patch('backend.services.translation_service.TranslationService.translate', side_effect=AssertionError('Không được dịch Local')), patch('backend.services.image_gen_service.ImageGenService.generate_images', side_effect=AssertionError('Chưa được chạy pipeline cần dịch')):
             for path, payload in cases:

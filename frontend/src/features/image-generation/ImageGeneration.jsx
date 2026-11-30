@@ -102,7 +102,7 @@ export default function ImageGeneration({
     handleStopEnhancing,
     handleClearSuggestion,
     handleToggleTranslateSuggestion,
-  } = useLocalPromptEnhancer();
+  } = useLocalPromptEnhancer({ projectId: currentProject?.id });
 
   const localStateClass = enhancerStatus.ready
     ? 'ready'
@@ -303,19 +303,19 @@ export default function ImageGeneration({
                 className="atelier-gen-btn-translate"
                 onClick={handleToggleTranslate}
                 disabled={!prompt.trim() || Boolean(translatingDirection) || enhancing}
-                title={translateTargetLang === 'en'
+                title={mode === 'online' ? 'Dịch Anh ↔ Việt qua Groq, không cần cấu hình' : translateTargetLang === 'en'
                   ? 'Dịch sang Tiếng Anh (lưu đệm RAM để đổi qua lại không cần dịch lại)'
                   : 'Đổi sang bản Tiếng Việt (ưu tiên bản gốc đã lưu trong RAM)'}
               >
                 {translatingDirection ? (
                   <>
                     <RefreshCw size={12} className="spin" />
-                    <span>Đang dịch...</span>
+                    <span>Đang dịch · {mode === 'online' ? 'Online' : 'Local'}…</span>
                   </>
                 ) : (
                   <>
                     <Languages size={12} />
-                    <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'}</span>
+                    <span>{translateTargetLang === 'en' ? 'Dịch ➔ EN' : 'Dịch ➔ VI'} · {mode === 'online' ? 'Online' : 'Local'}</span>
                   </>
                 )}
               </button>
@@ -325,7 +325,9 @@ export default function ImageGeneration({
                 className="atelier-gen-btn-enhance"
                 onClick={() => handleEnhancePrompt(prompt)}
                 disabled={!prompt.trim() || enhancing || togglingEnhancer}
-                title={unavailableMessage || 'Dùng AI Local gợi ý nâng cao mô tả nhân vật'}
+                title={mode === 'online'
+                  ? 'Dùng AI Online (Groq) gợi ý nâng cao mô tả nhân vật'
+                  : (mode === 'local' ? 'Dùng AI Local gợi ý nâng cao mô tả nhân vật' : unavailableMessage)}
               >
                 {enhancing ? (
                   <>
@@ -361,7 +363,7 @@ export default function ImageGeneration({
             className="atelier-gen-textarea"
           />
 
-          <AiModeNotice />
+          {!mode && <AiModeNotice />}
 
           <PromptEnhancerPanel
             aiMode={mode}
