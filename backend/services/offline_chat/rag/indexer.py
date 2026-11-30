@@ -22,8 +22,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 
 # ========================================================
-# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Chunker & Embedding)
+# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Quản lý đường dẫn, Chunker & Embedding)
 # ========================================================
+# app_paths: Phân giải tập trung thư mục kho tri thức và chỉ mục vector RAG
+from backend.app_paths import get_knowledge_dir, get_rag_index_dir
 from backend.services.local_prompt_enhancer_service import PROJECT_ROOT
 from backend.services.offline_chat.rag.chunker import (
     DEFAULT_MAX_CHUNK_CHARS,
@@ -36,22 +38,22 @@ from backend.services.offline_chat.rag.embedding_service import EmbeddingService
 # 4. CẤU HÌNH & HẰNG SỐ HỆ THỐNG (Knowledge & Index Paths)
 # ========================================================
 INDEX_SCHEMA_VERSION = 1
-DEFAULT_KNOWLEDGE_DIR = PROJECT_ROOT / "docs" / "knowledge"
-DEFAULT_INDEX_DIR = PROJECT_ROOT / "data" / "offline_rag_index"
+DEFAULT_KNOWLEDGE_DIR = get_knowledge_dir()
+DEFAULT_INDEX_DIR = get_rag_index_dir()
 
 
 def _resolve_knowledge_dir(knowledge_dir: Optional[Path] = None) -> Path:
     if knowledge_dir is not None:
         return Path(knowledge_dir)
     env_dir = os.getenv("OFFLINE_RAG_KNOWLEDGE_DIR", "").strip()
-    return Path(env_dir) if env_dir else DEFAULT_KNOWLEDGE_DIR
+    return Path(env_dir) if env_dir else get_knowledge_dir()
 
 
 def _resolve_index_dir(index_dir: Optional[Path] = None) -> Path:
     if index_dir is not None:
         return Path(index_dir)
     env_dir = os.getenv("OFFLINE_RAG_INDEX_DIR", "").strip()
-    return Path(env_dir) if env_dir else DEFAULT_INDEX_DIR
+    return Path(env_dir) if env_dir else get_rag_index_dir()
 
 
 class KnowledgeIndexer:

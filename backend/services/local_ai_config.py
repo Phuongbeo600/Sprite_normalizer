@@ -17,16 +17,21 @@ from typing import Dict, Tuple
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
 # ========================================================
-# Tách cấu hình khỏi service để manager không phụ thuộc logic prompt.
+# app_paths: Quản lý đường dẫn tập trung tương thích Dev và bản đóng gói PyInstaller
+from backend.app_paths import get_bundle_root, get_llama_server_exe, resolve_model_path
 
 # ========================================================
 # 4. CẤU HÌNH & HẰNG SỐ HỆ THỐNG
 # ========================================================
-# Thư mục gốc của dự án Sprite_normalizer
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Thư mục gốc của dự án Sprite_normalizer (hoặc bundle PyInstaller khi đóng gói)
+PROJECT_ROOT = get_bundle_root()
 # Đường dẫn tệp thực thi llama-server và tệp trọng số lượng tử hóa GGUF
-LLAMA_SERVER_EXE = PROJECT_ROOT / "tools" / "llama-cpp" / "llama-server.exe"
-GGUF_MODEL_PATH = PROJECT_ROOT / "localPromtTess" / "promptenhancer-7b-Q4_K_M.gguf"
+LLAMA_SERVER_EXE = get_llama_server_exe()
+GGUF_MODEL_PATH = resolve_model_path(
+    "localPromtTess/promptenhancer-7b-Q4_K_M.gguf",
+    "promptenhancer-7b-Q4_K_M.gguf",
+    env_var="LOCAL_PROMPT_ENHANCER_MODEL_PATH",
+)
 LOCAL_AI_HOST = os.getenv("LOCAL_PROMPT_ENHANCER_HOST", "127.0.0.1").strip() or "127.0.0.1"
 LOCAL_AI_PORT = int(os.getenv("LOCAL_PROMPT_ENHANCER_PORT", "8080"))
 LOCAL_AI_BASE_URL = f"http://{LOCAL_AI_HOST}:{LOCAL_AI_PORT}"
@@ -69,7 +74,11 @@ SLOT_SPECS: Dict[str, RuntimeSlotSpec] = {
     "qwen_chat": RuntimeSlotSpec(
         slot_id="qwen_chat",
         display_name="Qwen3.5-4B (Q4_K_M)",
-        model_path=PROJECT_ROOT / "models" / "rag_chatbot" / "llm" / "Qwen3.5-4B-Q4_K_M.gguf",
+        model_path=resolve_model_path(
+            "models/rag_chatbot/llm/Qwen3.5-4B-Q4_K_M.gguf",
+            "Qwen3.5-4B-Q4_K_M.gguf",
+            env_var="OFFLINE_CHAT_MODEL_PATH",
+        ),
         host=os.getenv("OFFLINE_CHAT_AI_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=int(os.getenv("OFFLINE_CHAT_AI_PORT", "8081")),
         context_size=int(os.getenv("OFFLINE_CHAT_CTX", "4096")),
@@ -83,7 +92,11 @@ SLOT_SPECS: Dict[str, RuntimeSlotSpec] = {
     "bge_m3_embedding": RuntimeSlotSpec(
         slot_id="bge_m3_embedding",
         display_name="BGE-M3 Embedding (Q8_0)",
-        model_path=PROJECT_ROOT / "models" / "rag_chatbot" / "embedding" / "bge-m3-q8_0.gguf",
+        model_path=resolve_model_path(
+            "models/rag_chatbot/embedding/bge-m3-q8_0.gguf",
+            "bge-m3-q8_0.gguf",
+            env_var="OFFLINE_EMBED_MODEL_PATH",
+        ),
         host=os.getenv("OFFLINE_EMBED_AI_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=int(os.getenv("OFFLINE_EMBED_AI_PORT", "8082")),
         context_size=int(os.getenv("OFFLINE_EMBED_CTX", "8192")),

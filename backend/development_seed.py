@@ -5,19 +5,44 @@ import os
 from sqlalchemy import text
 
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
-# Chính sách dữ liệu mẫu được giữ nguyên để tương thích hiện trạng.
+# app_paths: Nhận diện chế độ Desktop/Đóng gói để tự động tắt tài khoản demo mặc định
+from backend.app_paths import is_desktop_mode
 
 # 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH
-# Không có cấu hình bổ sung.
+# Chính sách dữ liệu mẫu tự động tắt trong chế độ Desktop/Production trừ khi bật tường minh.
+
+
+def is_demo_accounts_enabled() -> bool:
+    """
+    Xác định có cho phép khởi tạo và đồng bộ tài khoản demo (`admin/1`, `origin@gmail.com`) hay không:
+    - Nếu biến môi trường `SPRITE_ENABLE_DEMO_ACCOUNTS` được đặt tường minh -> tuân theo giá trị đó.
+    - Trong chế độ Desktop, bản đóng gói PyInstaller hoặc `APP_ENV=production` -> mặc định TẮT (`False`).
+    - Trong chế độ Development cục bộ -> mặc định BẬT (`True`) giữ nguyên trải nghiệm phát triển hiện có.
+    """
+    explicit = os.getenv("SPRITE_ENABLE_DEMO_ACCOUNTS")
+    if explicit is not None and explicit.strip() != "":
+        return explicit.strip().lower() == "true"
+
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    if is_desktop_mode() or app_env in {"production", "prod"}:
+        return False
+    return True
+
+
+def _is_sqlite_conn(conn) -> bool:
+    """Kiểm tra kết nối SQLAlchemy hiện tại có phải SQLite hay không."""
+    dialect = getattr(conn, "dialect", None)
+    return getattr(dialect, "name", "") == "sqlite"
 
 
 def seed_development_users(conn):
-    """Khởi tạo tài khoản mẫu trên giao dịch bootstrap hiện có."""
-    if os.getenv("SPRITE_ENABLE_DEMO_ACCOUNTS", "true").lower() != "true":
+    """Khởi tạo tài khoản mẫu trên giao dịch bootstrap hiện có (tương thích cả MySQL và SQLite)."""
+    if not is_demo_accounts_enabled():
         return
+    insert_prefix = "INSERT OR IGNORE INTO" if _is_sqlite_conn(conn) else "INSERT IGNORE INTO"
     #  Khởi tạo tài khoản Admin mặc định (admin / mật khẩu: 1)
-    conn.execute(text("""
-        INSERT IGNORE INTO users (id, username, password, role, full_name)
+    conn.execute(text(f"""
+        {insert_prefix} users (id, username, password, role, full_name)
         VALUES (1, 'admin', '1', 'admin', 'Quản trị viên tối cao');
     """))
     try:
@@ -26,8 +51,8 @@ def seed_development_users(conn):
         pass
     # Tạo tài khoản kiểm thử mẫu nếu bên trong mysql chưa có
     try:
-        conn.execute(text("""
-        INSERT IGNORE INTO users ( username, password, role, first_name, full_name)
+        conn.execute(text(f"""
+        {insert_prefix} users ( username, password, role, first_name, full_name)
 VALUES ('origin@gmail.com', '123456', 'user', 'Origin', 'Tài khoản mẫu kiểm thử');
 """))
     except Exception:
@@ -36,7 +61,7 @@ VALUES ('origin@gmail.com', '123456', 'user', 'Origin', 'Tài khoản mẫu ki�
 
 def synchronize_development_login(db, repository, clean_user, clean_pass, user, verify_password, hash_password):
     """Giữ nguyên chính sách tự đồng bộ và commit/rollback của tài khoản mẫu."""
-    if os.getenv("SPRITE_ENABLE_DEMO_ACCOUNTS", "true").lower() != "true":
+    if not is_demo_accounts_enabled():
         return user
     # TỰ ĐỘNG ĐỒNG BỘ: Đảm bảo tài khoản kiểm thử Origin (123456) luôn đăng nhập thành công
     if clean_user.lower() == "origin@gmail.com" and clean_pass == "123456":

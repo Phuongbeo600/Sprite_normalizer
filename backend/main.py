@@ -26,11 +26,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 # ========================================================
-# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API Routers & CSDL)
+# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API Routers, Đường dẫn & CSDL)
 # ========================================================
 # api_router: Bộ định tuyến chính gom các sub-router v1
 from backend.api import api_router
-# init_db: Hàm tự động khởi tạo và cập nhật bảng CSDL MySQL
+# app_paths: Phân giải thư mục bản dựng frontend và nhận diện chế độ Desktop
+from backend.app_paths import get_frontend_dist_dir, is_desktop_mode
+# init_db: Hàm tự động khởi tạo và cập nhật bảng CSDL MySQL/SQLite
 from backend.db import SessionLocal, init_db
 # OfflineChatRepository: Khôi phục các tin nhắn kẹt trạng thái `generating` sau khi khởi động lại server
 from backend.repositories.offline_chat_repository import OfflineChatRepository
@@ -76,13 +78,44 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+def get_cors_config() -> dict:
+    """
+    Xác định cấu hình CORS phù hợp theo môi trường vận hành:
+    - Ưu tiên `CORS_ALLOW_ORIGINS` (phân cách bằng dấu phẩy) nếu được cấu hình tường minh.
+    - Chế độ Desktop: chỉ cho phép các origin cục bộ (`127.0.0.1` / `localhost`), chặn truy cập từ web ngoài.
+    - Chế độ Dev/Server: giữ nguyên chính sách mặc định hiện tại để không gián đoạn triển khai.
+    """
+    explicit = os.getenv("CORS_ALLOW_ORIGINS", "").strip()
+    if explicit:
+        origins = [item.strip() for item in explicit.split(",") if item.strip()]
+        return {
+            "allow_origins": origins,
+            "allow_credentials": True,
+            "allow_methods": ["*"],
+            "allow_headers": ["*"],
+        }
+
+    if is_desktop_mode():
+        return {
+            "allow_origins": [],
+            "allow_origin_regex": r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+            "allow_credentials": True,
+            "allow_methods": ["*"],
+            "allow_headers": ["*"],
+        }
+
+    return {
+        "allow_origins": ["*"],
+        "allow_credentials": True,
+        "allow_methods": ["*"],# cho phép backend và frontend gửi endpoint qua lại với nhau
+        "allow_headers": ["*"],#Nhãn dán
+    }
+
+
 # Cấu hình CORS để frontend React kết nối thuận tiện
 app.add_middleware(
     CORSMiddleware,#Cho phép backend và frontend dù hai cổng khác nhau, và chính sách bảo mật nhưng vẫn gửi endponit qua lại được cho nhau
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],# cho phép backend và frontend gửi endpoint qua lại với nhau
-    allow_headers=["*"],#Nhãn dán
+    **get_cors_config(),
 )
 
 # Đăng ký các router từ api/
@@ -99,8 +132,8 @@ async def root():
     }
 
 
-# Phục vụ bản dựng React sau các tuyến API khi chạy trong container.
-frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+# Phục vụ bản dựng React sau các tuyến API khi chạy trong container hoặc bản đóng gói Desktop.
+frontend_dist = get_frontend_dist_dir()
 if (frontend_dist / "index.html").is_file():
     app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
 else:
@@ -110,6 +143,7 @@ else:
 def get_uvicorn_config() -> dict:
     """
     Xác định bộ thông số cấu hình tối ưu cho máy chủ ASGI Uvicorn:
+    - Chế độ Desktop: khóa lắng nghe trên `127.0.0.1`, chạy 1 worker ổn định, tắt reload.
     - Phân tách rõ ràng giữa môi trường Development (Đơn tiến trình, reload=True)
       và Production (Đa tiến trình Multi-Worker, reload=False, kiểm soát kết nối).
     - Hỗ trợ cấu hình số lượng Worker linh hoạt thông qua biến môi trường UVICORN_WORKERS hoặc WEB_CONCURRENCY.
@@ -117,12 +151,26 @@ def get_uvicorn_config() -> dict:
     
     @returns {dict} Từ điển chứa các đối số truyền vào uvicorn.run().
     """
+    port = int(os.getenv("UVICORN_PORT", "8000"))
+
+    if is_desktop_mode():
+        host = os.getenv("UVICORN_HOST", "").strip() or "127.0.0.1"
+        return {
+            "app": "backend.main:app",
+            "host": host,
+            "port": port,
+            "workers": 1,
+            "reload": False,
+            "limit_concurrency": int(os.getenv("UVICORN_LIMIT_CONCURRENCY", "50")),
+            "timeout_keep_alive": int(os.getenv("UVICORN_TIMEOUT_KEEP_ALIVE", "10")),
+            "timeout_graceful_shutdown": int(os.getenv("UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN", "15")),
+        }
+
     app_env = os.getenv("APP_ENV", "development").lower().strip()
     is_prod = app_env in ("production", "prod")
 
     # Cấu hình địa chỉ mạng và cổng lắng nghe
     host = os.getenv("UVICORN_HOST", "0.0.0.0" if is_prod else "127.0.0.1")
-    port = int(os.getenv("UVICORN_PORT", "8000"))
 
     if is_prod:
         # Số Worker tối ưu: Mặc định 2 workers (đảm bảo an toàn RAM khi nạp mô hình dịch thuật và trần kết nối MySQL)

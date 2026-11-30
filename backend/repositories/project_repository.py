@@ -19,10 +19,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # ========================================================
-# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Base & Database Migrations)
+# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Base, Security & Database Migrations)
 # ========================================================
 # BaseRepository: Lớp cơ sở trừu tượng
 from .base import BaseRepository
+# secret_storage: Mã hóa/giải mã API Key cục bộ bằng Windows DPAPI (tương thích ngược plaintext)
+from backend.secret_storage import protect_secret, unprotect_secret
 # ensure_project_columns: Tự động bổ sung cột cấu hình API nếu bảng projects bị thiếu
 from backend.db import ensure_project_columns
 
@@ -52,8 +54,8 @@ def _format_api_config_record(data: Dict[str, Any], project_id: int) -> Dict[str
     @param {int} project_id ID của dự án.
     @returns {Dict[str, Any]} Cấu hình API hoàn chỉnh kèm các trường che dấu và trường thô.
     """
-    gemini_key = data.get("gemini_api_key") or ""
-    openai_key = data.get("openai_api_key") or ""
+    gemini_key = unprotect_secret(data.get("gemini_api_key"))
+    openai_key = unprotect_secret(data.get("openai_api_key"))
 
     return {
         "project_id": project_id,
@@ -77,6 +79,7 @@ def _format_api_config_record(data: Dict[str, Any], project_id: int) -> Dict[str
 def _cleanup_dependent_project_data(db: Session, project_id: int) -> None:
     """
     Dọn dẹp an toàn toàn bộ dữ liệu phụ thuộc của dự án ở các bảng con tránh lỗi khóa ngoại (Foreign Key).
+    Sử dụng chuẩn ANSI SQL tương thích đồng thời cả MySQL và SQLite.
 
     @param {Session} db Phiên làm việc cơ sở dữ liệu.
     @param {int} project_id ID dự án cần dọn dẹp.
@@ -84,9 +87,8 @@ def _cleanup_dependent_project_data(db: Session, project_id: int) -> None:
     # 1. Xóa các frame cắt rời trong sprite_frames
     try:
         db.execute(text("""
-            DELETE sf FROM sprite_frames sf
-            INNER JOIN project_sprites ps ON sf.sprite_id = ps.id
-            WHERE ps.project_id = :id
+            DELETE FROM sprite_frames
+            WHERE sprite_id IN (SELECT id FROM project_sprites WHERE project_id = :id)
         """), {"id": project_id})
     except Exception:
         pass
@@ -100,9 +102,8 @@ def _cleanup_dependent_project_data(db: Session, project_id: int) -> None:
     # 3. Xóa các ô frame nhân vật trong testbed_character_frames
     try:
         db.execute(text("""
-            DELETE tcf FROM testbed_character_frames tcf
-            INNER JOIN testbed_characters tc ON tcf.character_id = tc.id
-            WHERE tc.project_id = :id
+            DELETE FROM testbed_character_frames
+            WHERE character_id IN (SELECT id FROM testbed_characters WHERE project_id = :id)
         """), {"id": project_id})
     except Exception:
         pass
@@ -150,11 +151,11 @@ def _build_api_config_update(
 
     if gemini_api_key is not None:
         updates.append("gemini_api_key = :gemini_api_key")
-        params["gemini_api_key"] = gemini_api_key.strip() if gemini_api_key.strip() else None
+        params["gemini_api_key"] = protect_secret(gemini_api_key)
 
     if openai_api_key is not None:
         updates.append("openai_api_key = :openai_api_key")
-        params["openai_api_key"] = openai_api_key.strip() if openai_api_key.strip() else None
+        params["openai_api_key"] = protect_secret(openai_api_key)
 
     if openai_base_url is not None:
         updates.append("openai_base_url = :openai_base_url")

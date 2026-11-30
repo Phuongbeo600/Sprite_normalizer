@@ -71,19 +71,36 @@ class TestbedFrameRepository:
         @param duration_ms: Thời lượng hiển thị frame tính bằng mili-giây
         @returns: True nếu thực thi thành công
         """
-        sql = text("""
-            INSERT INTO testbed_character_frames (
-                character_id, project_id, slot_key, frame_image_data, direction, frame_index, duration_ms
-            ) VALUES (
-                :character_id, :project_id, :slot_key, :frame_image_data, :direction, :frame_index, :duration_ms
-            )
-            ON DUPLICATE KEY UPDATE
-                frame_image_data = VALUES(frame_image_data),
-                direction = VALUES(direction),
-                frame_index = VALUES(frame_index),
-                duration_ms = VALUES(duration_ms),
-                updated_at = CURRENT_TIMESTAMP;
-        """)
+        bind = db.get_bind() if hasattr(db, "get_bind") else None
+        is_sqlite = getattr(getattr(bind, "dialect", None), "name", "") == "sqlite"
+        if is_sqlite:
+            sql = text("""
+                INSERT INTO testbed_character_frames (
+                    character_id, project_id, slot_key, frame_image_data, direction, frame_index, duration_ms
+                ) VALUES (
+                    :character_id, :project_id, :slot_key, :frame_image_data, :direction, :frame_index, :duration_ms
+                )
+                ON CONFLICT(character_id, slot_key) DO UPDATE SET
+                    frame_image_data = excluded.frame_image_data,
+                    direction = excluded.direction,
+                    frame_index = excluded.frame_index,
+                    duration_ms = excluded.duration_ms,
+                    updated_at = CURRENT_TIMESTAMP;
+            """)
+        else:
+            sql = text("""
+                INSERT INTO testbed_character_frames (
+                    character_id, project_id, slot_key, frame_image_data, direction, frame_index, duration_ms
+                ) VALUES (
+                    :character_id, :project_id, :slot_key, :frame_image_data, :direction, :frame_index, :duration_ms
+                )
+                ON DUPLICATE KEY UPDATE
+                    frame_image_data = VALUES(frame_image_data),
+                    direction = VALUES(direction),
+                    frame_index = VALUES(frame_index),
+                    duration_ms = VALUES(duration_ms),
+                    updated_at = CURRENT_TIMESTAMP;
+            """)
         db.execute(sql, {
             "character_id": character_id,
             "project_id": project_id,

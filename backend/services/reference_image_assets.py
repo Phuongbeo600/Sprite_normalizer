@@ -17,9 +17,10 @@ from typing import Optional, Tuple
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 # ========================================================
-# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Internal modules)
+# 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Quản lý đường dẫn)
 # ========================================================
-# (Không phụ thuộc module nội bộ để tránh vòng lặp import)
+# app_paths: Định vị thư mục ảnh tham chiếu cố định trong cả Dev và bản đóng gói PyInstaller
+from backend.app_paths import get_reference_assets_dir
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & CẤU HÌNH (Stylesheets / Config)
@@ -28,9 +29,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 
 # Thư mục mặc định để người dùng đặt Ảnh tham chiếu số 2 cố định (Layout & Pose 3x5)
-FIXED_REFERENCE_IMAGE_2_DIR = (
-    Path(__file__).resolve().parent.parent / "assets" / "reference_image_2"
-)
+FIXED_REFERENCE_IMAGE_2_DIR = get_reference_assets_dir()
 
 # Các phần mở rộng ảnh hợp lệ được hệ thống tự động nhận diện
 SUPPORTED_REFERENCE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}

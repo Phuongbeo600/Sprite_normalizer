@@ -13,6 +13,7 @@
 *.key
 *.cert
 *.crt
+.jwt_secret
 
 # ========================================================
 # 2. MÔI TRƯỜNG & CACHE PYTHON (Python VirtualEnv & Cache)
@@ -73,6 +74,8 @@ temp/
 *.sqlite
 *.sqlite3
 *.db
+*.db-wal
+*.db-shm
 *.sql
 
 # ========================================================
