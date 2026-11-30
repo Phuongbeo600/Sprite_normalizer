@@ -1,7 +1,7 @@
 // ========================================================
 // 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý component & trạng thái)
 // ========================================================
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
@@ -86,6 +86,16 @@ export default function App() {
   const [isAiEnabled, setIsAiEnabled] = useState(true);
   // Trạng thái hiển thị modal hồ sơ cá nhân
   const [showProfileModal, setShowProfileModal] = useState(false);
+
+  // Cho phép bất kỳ tính năng AI Local nào điều hướng nhanh tới màn hình Quản lý AI Local khi thiếu model
+  useEffect(() => {
+    const handleOpenModelManager = () => {
+      setCurrentProject(null);
+      setActiveTab('settings');
+    };
+    window.addEventListener('sprite:open-model-manager', handleOpenModelManager);
+    return () => window.removeEventListener('sprite:open-model-manager', handleOpenModelManager);
+  }, []);
 
   /**
    * Cập nhật thông tin tài khoản người dùng sau khi chỉnh sửa thành công từ ProfileModal.

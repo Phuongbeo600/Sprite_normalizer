@@ -28,6 +28,8 @@ import threading
 import time
 # typing: Khai báo kiểu dữ liệu
 from typing import Any, Dict, List, Optional, Tuple
+# zipfile: Giải nén an toàn gói runtime llama.cpp khi còn thiếu
+import zipfile
 
 # ========================================================
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
@@ -40,8 +42,9 @@ import requests
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Đường dẫn & Runtime AI Local)
 # ========================================================
-# app_paths: Quản lý đường dẫn manifest, thư mục model và cấu hình bền vững config.json
+# app_paths: Quản lý đường dẫn manifest, thư mục model, llama-server và cấu hình bền vững config.json
 from backend.app_paths import (
+    get_llama_server_exe,
     get_models_dir,
     get_models_manifest_path,
     resolve_model_path,
@@ -118,8 +121,8 @@ class ModelManagerService:
     _tasks: Dict[str, _DownloadTaskState] = {}
 
     @classmethod
-    def _load_manifest(cls) -> List[Dict[str, Any]]:
-        """Đọc danh sách model từ `backend/config/models_manifest.json`."""
+    def _load_manifest_payload(cls) -> Dict[str, Any]:
+        """Đọc toàn bộ cấu trúc từ `backend/config/models_manifest.json` (runtime, packs, models)."""
         manifest_path = get_models_manifest_path()
         if not manifest_path.is_file():
             raise ModelManagerError(
@@ -130,8 +133,33 @@ class ModelManagerService:
             payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise ModelManagerError(f"Tệp models_manifest.json không hợp lệ: {exc}", status_code=500) from exc
-        models = payload.get("models", [])
+        return payload if isinstance(payload, dict) else {}
+
+    @classmethod
+    def _load_manifest(cls) -> List[Dict[str, Any]]:
+        """Đọc danh sách model từ `backend/config/models_manifest.json`."""
+        models = cls._load_manifest_payload().get("models", [])
         return models if isinstance(models, list) else []
+
+    @classmethod
+    def _get_runtime_spec(cls) -> Dict[str, Any]:
+        """Đọc cấu hình runtime llama.cpp trong manifest."""
+        runtime = cls._load_manifest_payload().get("runtime")
+        return runtime if isinstance(runtime, dict) else {}
+
+    @classmethod
+    def _get_packs_spec(cls) -> List[Dict[str, Any]]:
+        """Đọc danh sách 3 gói chức năng (packs) trong manifest."""
+        packs = cls._load_manifest_payload().get("packs", [])
+        return packs if isinstance(packs, list) else []
+
+    @classmethod
+    def _get_pack_entry(cls, pack_id: str) -> Dict[str, Any]:
+        """Tìm định nghĩa một gói chức năng theo mã định danh."""
+        for pack in cls._get_packs_spec():
+            if pack.get("id") == pack_id:
+                return pack
+        raise ModelManagerError(f"Không tìm thấy gói AI với mã '{pack_id}'.", status_code=404)
 
     @classmethod
     def _get_entry(cls, model_id: str) -> Dict[str, Any]:
@@ -153,8 +181,11 @@ class ModelManagerService:
 
     @classmethod
     def _target_file_path(cls, entry: Dict[str, Any]) -> Path:
-        """Đường dẫn đích khi tải mới model vào thư mục lưu trữ người dùng."""
+        """Đường dẫn đích theo cấu trúc thư mục con chuẩn (`prompt_enhancer/`, `rag_chatbot/llm/`, `rag_chatbot/embedding/`)."""
         models_dir = get_models_dir()
+        subpath = (entry.get("subpath") or "").strip().replace("\\", "/").lstrip("/")
+        if subpath:
+            return models_dir / subpath
         if entry.get("kind") == "argos_translation":
             return models_dir / "translation" / entry["filename"]
         return models_dir / entry["filename"]
@@ -301,27 +332,231 @@ class ModelManagerService:
         }
 
     @classmethod
+    def _get_runtime_status(cls) -> Dict[str, Any]:
+        """Kiểm tra trạng thái runtime `llama-server.exe` + các DLL cốt lõi trong `tools/llama-cpp/`."""
+        spec = cls._get_runtime_spec()
+        exe_path = get_llama_server_exe()
+        runtime_dir = exe_path.parent
+        required_files = spec.get("required_files") or [exe_path.name]
+        missing_files = [name for name in required_files if not (runtime_dir / name).is_file()]
+        installed = exe_path.is_file() and len(missing_files) == 0
+
+        runtime_id = spec.get("id", "llama_cpp_runtime")
+        with cls._lock:
+            task = cls._get_task(runtime_id)
+            task_status = task.status
+            downloaded_bytes = task.downloaded_bytes
+            total_bytes = task.total_bytes
+            speed_mbps = task.speed_mbps
+            error_msg = task.error
+
+        if task_status in ("downloading", "verifying"):
+            status = task_status
+        elif installed:
+            status = "installed"
+        elif task_status == "error":
+            status = "error"
+        else:
+            status = "not_installed"
+
+        percent = round(min(100.0, (downloaded_bytes / total_bytes) * 100.0), 1) if total_bytes > 0 else (100.0 if installed else 0.0)
+        return {
+            "id": runtime_id,
+            "display_name": spec.get("display_name", "Runtime AI Local (llama-server)"),
+            "installed": installed,
+            "status": status,
+            "path": str(exe_path),
+            "missing_files": missing_files,
+            "downloaded_bytes": downloaded_bytes,
+            "total_bytes": total_bytes,
+            "percent": 100.0 if installed and status == "installed" else percent,
+            "speed_mbps": speed_mbps if status == "downloading" else 0.0,
+            "error": error_msg if status == "error" else "",
+        }
+
+    @classmethod
+    def _ensure_runtime_installed(cls, parent_cancel_event: threading.Event) -> None:
+        """
+        Tự động kiểm tra, tải và giải nén gói runtime `llama.cpp` vào `tools/llama-cpp/` nếu còn thiếu.
+        Không thay thế phiên bản nếu nguồn tải chưa sẵn sàng; ném lỗi rõ nghĩa hướng dẫn kiểm tra nguồn.
+        """
+        runtime_status = cls._get_runtime_status()
+        if runtime_status["installed"]:
+            return
+
+        spec = cls._get_runtime_spec()
+        download_url = (spec.get("download_url") or "").strip()
+        if not download_url:
+            raise ModelManagerError(
+                "Thiếu nguồn tải runtime llama.cpp trong models_manifest.json. "
+                "Vui lòng bổ sung tệp nén llama-cpp-win-x64.zip vào kho phân phối.",
+                status_code=503,
+            )
+
+        runtime_id = spec.get("id", "llama_cpp_runtime")
+        with cls._lock:
+            rt_task = cls._get_task(runtime_id)
+            rt_task.status = "downloading"
+            rt_task.error = ""
+            rt_task.speed_mbps = 0.0
+            rt_task.cancel_event = parent_cancel_event
+
+        target_dir = get_llama_server_exe().parent
+        target_dir.mkdir(parents=True, exist_ok=True)
+        archive_path = target_dir / (spec.get("archive_filename") or "llama-cpp-win-x64.zip")
+
+        try:
+            cls._download_single_file(
+                url=download_url,
+                dest_path=archive_path,
+                expected_sha256=spec.get("sha256", ""),
+                is_gguf=False,
+                task=rt_task,
+            )
+            if parent_cancel_event.is_set():
+                with cls._lock:
+                    rt_task.status = "cancelled"
+                    rt_task.speed_mbps = 0.0
+                return
+
+            # Giải nén an toàn (chống Zip Slip), giữ nguyên cấu trúc tệp trong tools/llama-cpp/
+            resolved_root = target_dir.resolve()
+            with zipfile.ZipFile(archive_path, "r") as zf:
+                for member in zf.infolist():
+                    if member.is_dir():
+                        continue
+                    filename = Path(member.filename).name
+                    if not filename:
+                        continue
+                    dest_file = (resolved_root / filename).resolve()
+                    if not str(dest_file).startswith(str(resolved_root)):
+                        continue
+                    with zf.open(member, "r") as src, dest_file.open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+            archive_path.unlink(missing_ok=True)
+
+            if not cls._get_runtime_status()["installed"]:
+                raise ModelManagerError(
+                    "Gói runtime llama.cpp sau khi giải nén vẫn thiếu llama-server.exe hoặc DLL bắt buộc.",
+                    status_code=500,
+                )
+            with cls._lock:
+                rt_task.status = "installed"
+                rt_task.speed_mbps = 0.0
+                rt_task.error = ""
+        except Exception as exc:
+            with cls._lock:
+                rt_task.status = "error"
+                rt_task.speed_mbps = 0.0
+                rt_task.error = str(exc)
+            raise
+
+    @classmethod
+    def _build_packs_summary(
+        cls,
+        items_by_id: Dict[str, Dict[str, Any]],
+        runtime_status: Dict[str, Any],
+    ) -> List[Dict[str, Any]]:
+        """Tổng hợp 3 gói chức năng thân thiện với người dùng từ trạng thái từng model và runtime."""
+        packs_out: List[Dict[str, Any]] = []
+        for pack in cls._get_packs_spec():
+            model_ids = [mid for mid in pack.get("model_ids", []) if mid in items_by_id]
+            members = [items_by_id[mid] for mid in model_ids]
+            requires_runtime = bool(pack.get("requires_runtime", False))
+
+            total_size = sum(m["size_bytes"] for m in members)
+            downloaded_bytes = sum(m["downloaded_bytes"] for m in members)
+            total_bytes = sum(m["total_bytes"] or m["size_bytes"] for m in members)
+            all_models_installed = bool(members) and all(m["installed"] for m in members)
+            runtime_ready = (not requires_runtime) or runtime_status["installed"]
+            installed = all_models_installed and runtime_ready
+            in_use = any(m["in_use"] for m in members)
+            is_downloading = any(m["status"] in ("downloading", "verifying") for m in members) or (
+                requires_runtime and runtime_status["status"] in ("downloading", "verifying")
+            )
+            can_resume = (not installed) and (not is_downloading) and any(m["can_resume"] for m in members)
+            active_speed = max((m["speed_mbps"] for m in members), default=0.0)
+            if requires_runtime and runtime_status["status"] == "downloading":
+                active_speed = max(active_speed, runtime_status["speed_mbps"])
+
+            if is_downloading:
+                status = "verifying" if any(m["status"] == "verifying" for m in members) else "downloading"
+            elif installed:
+                status = "in_use" if in_use else "installed"
+            elif any(m["status"] == "error" for m in members) or (requires_runtime and runtime_status["status"] == "error"):
+                status = "error"
+            elif can_resume or any(m["installed"] for m in members):
+                status = "paused"
+            else:
+                status = "not_installed"
+
+            percent = 100.0 if installed else (
+                round(min(100.0, (downloaded_bytes / total_bytes) * 100.0), 1) if total_bytes > 0 else 0.0
+            )
+            warnings: List[str] = []
+            for m in members:
+                for w in m.get("warnings", []):
+                    if w not in warnings:
+                        warnings.append(w)
+
+            error_msg = next((m["error"] for m in members if m.get("error")), "")
+            if not error_msg and requires_runtime and runtime_status.get("error"):
+                error_msg = runtime_status["error"]
+
+            packs_out.append({
+                "id": pack["id"],
+                "title": pack.get("title", pack["id"]),
+                "description": pack.get("description", ""),
+                "requires_runtime": requires_runtime,
+                "runtime_ready": runtime_ready,
+                "model_ids": model_ids,
+                "installed": installed,
+                "models_installed": all_models_installed,
+                "in_use": in_use,
+                "status": status,
+                "can_resume": can_resume,
+                "size_bytes": total_size,
+                "downloaded_bytes": downloaded_bytes,
+                "total_bytes": total_bytes,
+                "percent": percent,
+                "speed_mbps": active_speed if status == "downloading" else 0.0,
+                "min_ram_mb": max((m["min_ram_mb"] for m in members), default=0),
+                "warnings": warnings,
+                "error": error_msg if status == "error" else "",
+            })
+        return packs_out
+
+    @classmethod
     def list_models(cls) -> Dict[str, Any]:
-        """Trả về toàn bộ danh sách model, tài nguyên hệ thống và trạng thái sẵn sàng của từng tính năng."""
+        """Trả về toàn bộ danh sách model, gói chức năng, trạng thái runtime và tài nguyên hệ thống."""
         resources = cls.get_system_resources()
         items = [cls._build_model_item(entry, resources) for entry in cls._load_manifest()]
+        items_by_id = {item["id"]: item for item in items}
+        runtime_status = cls._get_runtime_status()
+        packs = cls._build_packs_summary(items_by_id, runtime_status)
         installed_ids = {item["id"] for item in items if item["installed"]}
+        runtime_ok = runtime_status["installed"]
         features = {
             "prompt_enhancer": {
-                "available": "hunyuan_enhancer" in installed_ids,
+                "available": runtime_ok and ("hunyuan_enhancer" in installed_ids),
                 "missing_models": [] if "hunyuan_enhancer" in installed_ids else ["hunyuan_enhancer"],
+                "missing_runtime": not runtime_ok,
             },
             "rag_chatbot": {
-                "available": {"qwen_chat", "bge_m3_embedding"}.issubset(installed_ids),
+                "available": runtime_ok and {"qwen_chat", "bge_m3_embedding"}.issubset(installed_ids),
                 "missing_models": [m for m in ("qwen_chat", "bge_m3_embedding") if m not in installed_ids],
+                "missing_runtime": not runtime_ok,
             },
             "offline_translation": {
                 "available": "offline_translation" in installed_ids,
                 "missing_models": [] if "offline_translation" in installed_ids else ["offline_translation"],
+                "missing_runtime": False,
             },
         }
         return {
             "system": resources,
+            "runtime": runtime_status,
+            "packs": packs,
             "has_active_download": cls._has_active_download(),
             "any_model_in_use": AiRuntimeManager.is_any_slot_in_use(),
             "features": features,
@@ -443,10 +678,18 @@ class ModelManagerService:
 
     @classmethod
     def _download_worker(cls, entry: Dict[str, Any], task: _DownloadTaskState) -> None:
-        """Luồng nền thực thi tải và cài đặt tệp cho cả GGUF lẫn gói dịch thuật Argos."""
+        """Luồng nền thực thi tải runtime (nếu thiếu) và cài đặt tệp cho cả GGUF lẫn gói dịch thuật Argos."""
         try:
-            dest_path = cls._target_file_path(entry)
             is_gguf = entry.get("kind") == "gguf"
+            if is_gguf:
+                cls._ensure_runtime_installed(task.cancel_event)
+                if task.cancel_event.is_set():
+                    with cls._lock:
+                        task.status = "cancelled"
+                        task.speed_mbps = 0.0
+                    return
+
+            dest_path = cls._target_file_path(entry)
             cls._download_single_file(
                 url=entry["download_url"],
                 dest_path=dest_path,
@@ -611,6 +854,93 @@ class ModelManagerService:
             task.error = ""
 
         return cls._build_model_item(entry, cls.get_system_resources())
+
+    @classmethod
+    def start_pack_download(cls, pack_id: str) -> Dict[str, Any]:
+        """Tải trọn gói 1 chức năng (tự động cài runtime nếu thiếu và tải tuần tự các model thành phần)."""
+        pack = cls._get_pack_entry(pack_id)
+        model_ids = pack.get("model_ids", [])
+        requires_runtime = bool(pack.get("requires_runtime", False))
+        entries = [cls._get_entry(mid) for mid in model_ids]
+
+        pending_entries = [e for e in entries if cls._resolve_existing_path(e)[0] is None]
+        if not pending_entries and (not requires_runtime or cls._get_runtime_status()["installed"]):
+            return cls.list_models()
+
+        cancel_event = threading.Event()
+        with cls._lock:
+            for e in pending_entries:
+                task = cls._get_task(e["id"])
+                if task.status in ("downloading", "verifying"):
+                    return cls.list_models()
+                task.status = "downloading"
+                task.error = ""
+                task.speed_mbps = 0.0
+                task.total_bytes = int(e.get("size_bytes", 0))
+                task.cancel_event = cancel_event
+
+        def _pack_worker():
+            try:
+                if requires_runtime:
+                    cls._ensure_runtime_installed(cancel_event)
+                    if cancel_event.is_set():
+                        return
+                for e in pending_entries:
+                    if cancel_event.is_set():
+                        break
+                    t = cls._get_task(e["id"])
+                    cls._download_worker(e, t)
+                    if t.status in ("error", "cancelled"):
+                        break
+            except Exception as exc:
+                for e in pending_entries:
+                    t = cls._get_task(e["id"])
+                    with cls._lock:
+                        if t.status in ("downloading", "verifying"):
+                            t.status = "error"
+                            t.error = str(exc)
+                            t.speed_mbps = 0.0
+
+        threading.Thread(target=_pack_worker, name=f"pack-download-{pack_id}", daemon=True).start()
+        return cls.list_models()
+
+    @classmethod
+    def cancel_pack_download(cls, pack_id: str) -> Dict[str, Any]:
+        """Hủy tiến trình tải của toàn bộ các model và runtime thuộc một gói chức năng."""
+        pack = cls._get_pack_entry(pack_id)
+        for mid in pack.get("model_ids", []):
+            cls.cancel_download(mid)
+        if pack.get("requires_runtime"):
+            runtime_id = cls._get_runtime_spec().get("id", "llama_cpp_runtime")
+            with cls._lock:
+                rt_task = cls._get_task(runtime_id)
+                if rt_task.status in ("downloading", "verifying"):
+                    rt_task.cancel_event.set()
+                    rt_task.status = "cancelled"
+                    rt_task.speed_mbps = 0.0
+        return cls.list_models()
+
+    @classmethod
+    def delete_pack(cls, pack_id: str) -> Dict[str, Any]:
+        """Xóa toàn bộ tệp model thuộc một gói chức năng (chặn nếu bất kỳ model nào trong gói đang chạy/tải)."""
+        pack = cls._get_pack_entry(pack_id)
+        model_ids = pack.get("model_ids", [])
+        for mid in model_ids:
+            entry = cls._get_entry(mid)
+            with cls._lock:
+                if cls._get_task(mid).status in ("downloading", "verifying"):
+                    raise ModelManagerError(
+                        "Gói AI đang được tải xuống. Vui lòng hủy tải trước khi xóa.",
+                        status_code=409,
+                    )
+            if cls._is_model_in_use(entry):
+                raise ModelManagerError(
+                    f"Không thể xóa gói '{pack.get('title')}' vì '{entry['display_name']}' đang được sử dụng.",
+                    status_code=409,
+                )
+        for mid in model_ids:
+            cls.delete_model(mid)
+        return cls.list_models()
 
     @classmethod
     def set_models_dir(cls, new_dir: str) -> Dict[str, Any]:

@@ -86,6 +86,9 @@ export default function OfflineChatWidget() {
   const bgeSlot = slots.bge_m3_embedding || {};
   const effectiveQwenSlot = modelActionBusy === 'starting' ? { ...qwenSlot, status: 'loading' } : qwenSlot;
   const isKnowledgeEmpty = Boolean(knowledge && knowledge.doc_count === 0);
+  const isMissingRagModels = Boolean(
+    statusData && (qwenSlot.model_exists === false || bgeSlot.model_exists === false)
+  );
 
   const fabDotClass =
     effectiveQwenSlot.status === 'ready'
@@ -223,6 +226,44 @@ export default function OfflineChatWidget() {
         )}
 
         <div className="atelier-offline-main">
+        {/* Thông báo thân thiện kèm nút chuyển tới Quản lý AI Local khi chưa tải gói Chatbot RAG */}
+        {isMissingRagModels && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              padding: '10px 14px',
+              background: 'rgba(245, 158, 11, 0.12)',
+              borderBottom: '1px solid rgba(245, 158, 11, 0.3)',
+              fontSize: '0.78rem',
+              color: '#fcd34d',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>Chưa cài đặt gói model Chatbot RAG Offline trên máy này.</span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                window.dispatchEvent(new CustomEvent('sprite:open-model-manager'));
+              }}
+              style={{
+                padding: '5px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: '#9333ea',
+                color: '#ffffff',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Mở Quản lý AI Local ➔
+            </button>
+          </div>
+        )}
         {/* Ngăn kéo thông số model, RAM và thao tác đầy đủ (mặc định thu gọn) */}
         {showInspector && (
           <OfflineInspectorDrawer

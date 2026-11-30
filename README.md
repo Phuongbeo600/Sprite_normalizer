@@ -1,33 +1,41 @@
-# Sprite Normalizer
+# Sprite Normalizer & AI Studio
 
-Công cụ xử lý và chuẩn hóa Sprite cho Game & Bài Tập Lớn AI (UET).
+Công cụ chuẩn hóa Sprite Pixel Art, thiết kế hoạt họa 2D và trợ lý AI Local cho Game & Bài Tập Lớn AI (UET).
 
-## 🚀 1. Khởi chạy toàn bộ hệ thống (1 câu lệnh)
+## 🚀 1. Cài đặt & Khởi chạy nhanh trên Windows (3 bước)
 
-Từ thư mục gốc dự án, bạn chỉ cần chạy **MỘT** trong các lệnh sau:
+Yêu cầu: **Python 3.11+** và **Node.js 18+/22+**. Không bắt buộc cài MySQL (mặc định dùng SQLite nhúng khi chạy lần đầu).
 
-### Cách 1: Bằng Python (Khuyên dùng)
 ```bash
-python run.py
-```
+# Bước 1: Clone mã nguồn
+git clone <url-repository>
+cd Sprite_normalizer
 
-### Cách 2: Bằng file chạy nhanh Windows (1-click)
-```bash
+# Bước 2: Tự động thiết lập môi trường (.venv, thư viện Backend/Frontend và tạo .env SQLite)
+.\setup.bat
+
+# Bước 3: Khởi chạy toàn bộ hệ thống (Backend FastAPI + Frontend React)
 .\run.bat
 ```
-*(hoặc nhấp đúp chuột vào file `run.bat`)*
 
-### Cách 3: Bằng npm
-```bash
-npm run dev
-```
-
-> Hệ thống sẽ tự động khởi động đồng thời cả:
-> - **Frontend (React + Vite):** [http://localhost:5173](http://localhost:5173)
-> - **Backend (FastAPI):** [http://127.0.0.1:8000](http://127.0.0.1:8000)
+> Sau khi chạy `run.bat`, mở trình duyệt tại:
+> - **Giao diện Web (Frontend):** [http://localhost:5173](http://localhost:5173)
+> - **Backend API:** [http://127.0.0.1:8000](http://127.0.0.1:8000)
 > - **Swagger API Docs:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 >
-> *(Nhấn `Ctrl + C` trên terminal để tắt đồng thời cả 2 server)*
+> *(Nhấn `Ctrl + C` trên terminal để tắt đồng thời cả 2 server. Tài khoản demo ở chế độ Development: `admin` / `1` hoặc `origin@gmail.com` / `123456`.)*
+
+### Tải các gói AI Local trực tiếp trên giao diện
+1. Đăng nhập trên giao diện Web → ở màn hình danh sách Dự án, chọn **Cài đặt chung** trên thanh bên trái.
+2. Tại mục **Quản Lý Gói AI Local (Tải Theo Nhu Cầu)**, bấm **Tải gói** cho tính năng bạn cần:
+   - **Chatbot RAG Offline** (`Qwen3.5-4B` + `BGE-M3`)
+   - **Prompt Enhancer Offline** (`Hunyuan PromptEnhancer 7B`)
+   - **Dịch thuật Offline (EN ⇄ VI)** (`Argos Translate`)
+3. Hệ thống tự động kiểm tra/cài runtime `llama.cpp` khi thiếu, lưu model theo cấu trúc `models/` ngay trong thư mục dự án, kiểm tra SHA-256 và sử dụng được ngay không cần khởi động lại.
+
+### Chuyển đổi giữa SQLite và MySQL
+- Mặc định sau khi chạy `setup.bat`, file `.env` dùng `SPRITE_DB_BACKEND=sqlite` (tự tạo `sprite_normalizer.db`, không cần cài MySQL).
+- Nếu muốn dùng **MySQL**, mở `.env` đổi thành `SPRITE_DB_BACKEND=mysql` và điền 5 biến `SPRITE_DB_*`, sau đó chạy lại `run.bat`.
 
 ---
 

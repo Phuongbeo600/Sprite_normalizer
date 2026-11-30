@@ -129,9 +129,20 @@ export default function PromptEnhancerPanel({
       </div>
 
       {enhanceError && (
-        <div className="atelier-gen-enhancer-error">
-          <AlertCircle size={14} />
-          <span>{enhanceError}</span>
+        <div className="atelier-gen-enhancer-error" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <AlertCircle size={14} />
+            <span>{enhanceError}</span>
+          </div>
+          {/chưa cài đặt|không tìm thấy tệp|gguf|llama-server/i.test(enhanceError) && (
+            <button
+              type="button"
+              className="atelier-gen-enhancer-btn apply"
+              onClick={() => window.dispatchEvent(new CustomEvent('sprite:open-model-manager'))}
+            >
+              Mở Quản lý AI Local ➔
+            </button>
+          )}
         </div>
       )}
 

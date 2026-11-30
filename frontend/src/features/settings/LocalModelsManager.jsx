@@ -1,12 +1,12 @@
 // ========================================================
 // 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý trạng thái & vòng đời)
 // ========================================================
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 // ========================================================
-// lucide-react: Biểu tượng trạng thái model, tải xuống, kiểm tra toàn vẹn và tài nguyên hệ thống
+// lucide-react: Biểu tượng trạng thái gói AI, tải xuống, kiểm tra toàn vẹn và tài nguyên hệ thống
 import {
   AlertTriangle,
   CheckCircle2,
@@ -18,16 +18,17 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  Wrench,
 } from 'lucide-react';
 
 // ========================================================
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API Model Manager)
 // ========================================================
 import {
-  cancelModelDownload,
-  deleteLocalModel,
+  cancelPackDownload,
+  deleteAiPack,
   fetchLocalModels,
-  startModelDownload,
+  startPackDownload,
   updateModelsStorageDir,
   verifyLocalModel,
 } from './localModelsApi';
@@ -36,12 +37,12 @@ import {
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH (Hàm định dạng dung lượng)
 // ========================================================
 const STATUS_LABELS = {
-  installed: 'Đã cài đặt',
+  installed: 'Sẵn sàng',
   in_use: 'Đang chạy',
   downloading: 'Đang tải',
-  verifying: 'Đang xác minh SHA-256',
+  verifying: 'Đang xác minh',
   paused: 'Đã tạm dừng',
-  not_installed: 'Chưa cài',
+  not_installed: 'Chưa cài đặt',
   error: 'Lỗi tải',
 };
 
@@ -55,10 +56,11 @@ function formatBytes(bytes) {
 }
 
 /**
- * Thành phần quản lý và tải các gói Model AI Local trong Tab Cài đặt.
- * Dùng chung cho cả phiên bản Web và Desktop (Single Codebase).
+ * Giao diện Quản lý & Tải các gói AI Local theo chức năng trong Tab Cài đặt.
+ * Thiết kế tối giản theo 3 gói chức năng (Chatbot RAG, Prompt Enhancer, Dịch thuật Offline),
+ * tự động xử lý runtime llama.cpp và các tệp phụ thuộc chỉ bằng một nút bấm.
  *
- * @returns {React.ReactElement} Khu vực quản lý Model AI Local.
+ * @returns {React.ReactElement} Khu vực quản lý AI Local.
  */
 export default function LocalModelsManager() {
   const [data, setData] = useState(null);
@@ -86,7 +88,7 @@ export default function LocalModelsManager() {
     loadModels(true);
   }, [loadModels]);
 
-  // Tự động cập nhật tiến trình mỗi 1 giây khi có ít nhất 1 model đang tải hoặc đang xác minh
+  // Tự động cập nhật tiến trình mỗi 1 giây khi đang có gói hoặc runtime tải nền
   useEffect(() => {
     if (!data?.has_active_download) return undefined;
     const timer = window.setInterval(() => {
@@ -95,16 +97,49 @@ export default function LocalModelsManager() {
     return () => window.clearInterval(timer);
   }, [data?.has_active_download, loadModels]);
 
-  const runAction = async (modelId, actionFn, successText) => {
-    setBusyId(modelId);
+  const modelsById = useMemo(() => {
+    const map = {};
+    for (const item of data?.models || []) {
+      map[item.id] = item;
+    }
+    return map;
+  }, [data?.models]);
+
+  const runPackAction = async (packId, actionFn, successText) => {
+    setBusyId(packId);
     setNotice(null);
     try {
-      const result = await actionFn(modelId);
-      await loadModels(false);
-      if (result?.message) {
-        setNotice({ type: result.valid === false ? 'error' : 'success', text: result.message });
-      } else if (successText) {
+      const payload = await actionFn(packId);
+      if (payload?.packs) {
+        setData(payload);
+      } else {
+        await loadModels(false);
+      }
+      if (successText) {
         setNotice({ type: 'success', text: successText });
+      }
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const handleVerifyPack = async (pack) => {
+    setBusyId(pack.id);
+    setNotice(null);
+    try {
+      const results = [];
+      for (const mid of pack.model_ids) {
+        if (modelsById[mid]?.installed) {
+          results.push(await verifyLocalModel(mid));
+        }
+      }
+      const failed = results.find((r) => r.valid === false);
+      if (failed) {
+        setNotice({ type: 'error', text: failed.message });
+      } else {
+        setNotice({ type: 'success', text: `Gói "${pack.title}" hợp lệ và nguyên vẹn 100%.` });
       }
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
@@ -123,7 +158,7 @@ export default function LocalModelsManager() {
       setStorageInput(updated?.system?.models_dir || storageInput);
       setNotice({
         type: 'success',
-        text: 'Đã cập nhật thư mục lưu trữ model AI Local và tự động quét lại các tệp sẵn có.',
+        text: 'Đã cập nhật thư mục lưu trữ và tự động nhận diện các model sẵn có.',
       });
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
@@ -133,7 +168,8 @@ export default function LocalModelsManager() {
   };
 
   const system = data?.system;
-  const models = data?.models || [];
+  const runtime = data?.runtime;
+  const packs = data?.packs || [];
   const dirLocked = Boolean(data?.has_active_download || data?.any_model_in_use);
 
   return (
@@ -142,10 +178,10 @@ export default function LocalModelsManager() {
         <div>
           <h4 className="atelier-settings-card-title" style={{ margin: 0 }}>
             <HardDrive size={18} color="#c084fc" />
-            <span>Quản Lý Model AI Local (Tải Theo Nhu Cầu)</span>
+            <span>Quản Lý Gói AI Local (Tải Theo Nhu Cầu)</span>
           </h4>
           <p className="atelier-models-subtitle">
-            Các model AI chạy cục bộ không đóng gói sẵn trong bộ cài. Chưa tải model chỉ tạm ẩn tính năng phụ thuộc, các công cụ xử lý Sprite vẫn chạy bình thường.
+            Chọn gói AI bạn cần để tải trực tiếp về máy. Hệ thống tự động cài runtime và kiểm tra tính toàn vẹn, các công cụ xử lý ảnh khác luôn hoạt động độc lập.
           </p>
         </div>
         <button
@@ -170,9 +206,24 @@ export default function LocalModelsManager() {
           <div className="atelier-models-resource-pill">
             <HardDrive size={14} color="#34d399" />
             <span>
-              Ổ đĩa trống: <strong>{system.disk_free_gb.toFixed(1)} GB</strong> / {system.disk_total_gb.toFixed(1)} GB
+              Ổ đĩa trống: <strong>{system.disk_free_gb.toFixed(1)} GB</strong>
             </span>
           </div>
+          {runtime && (
+            <div className="atelier-models-resource-pill">
+              <Wrench size={14} color={runtime.installed ? '#34d399' : '#fbbf24'} />
+              <span>
+                Runtime AI Local:{' '}
+                <strong>
+                  {runtime.installed
+                    ? 'Đã sẵn sàng'
+                    : runtime.status === 'downloading'
+                      ? `Đang tự cài (${runtime.percent}%)`
+                      : 'Tự động cài khi tải gói'}
+                </strong>
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -189,7 +240,7 @@ export default function LocalModelsManager() {
             value={storageInput}
             onChange={(e) => setStorageInput(e.target.value)}
             disabled={savingDir || dirLocked}
-            placeholder="Nhập đường dẫn thư mục chứa các tệp model..."
+            placeholder="Nhập đường dẫn thư mục chứa model..."
           />
           <button
             type="submit"
@@ -201,7 +252,7 @@ export default function LocalModelsManager() {
         </div>
         {dirLocked && (
           <span className="atelier-models-hint">
-            Đang có model hoạt động hoặc đang tải xuống — tạm khóa đổi thư mục lưu trữ.
+            Đang có gói AI hoạt động hoặc đang tải xuống — tạm khóa đổi thư mục lưu trữ.
           </span>
         )}
       </form>
@@ -214,56 +265,55 @@ export default function LocalModelsManager() {
       )}
 
       {loading && !data ? (
-        <p className="atelier-models-subtitle">Đang quét danh sách model AI Local...</p>
+        <p className="atelier-models-subtitle">Đang quét trạng thái các gói AI Local...</p>
       ) : (
         <div className="atelier-models-list">
-          {models.map((item) => {
-            const isWorking = item.status === 'downloading' || item.status === 'verifying';
-            const isBusy = busyId === item.id;
+          {packs.map((pack) => {
+            const isWorking = pack.status === 'downloading' || pack.status === 'verifying';
+            const isBusy = busyId === pack.id;
+            const memberModels = pack.model_ids.map((id) => modelsById[id]).filter(Boolean);
             return (
-              <div key={item.id} className="atelier-model-item">
+              <div key={pack.id} className="atelier-model-item">
                 <div className="atelier-model-top">
                   <div>
-                    <div className="atelier-model-group">{item.group_label}</div>
-                    <h5 className="atelier-model-name">{item.display_name}</h5>
+                    <h5 className="atelier-model-name">{pack.title}</h5>
                   </div>
-                  <span className={`atelier-model-badge status-${item.status}`}>
-                    {STATUS_LABELS[item.status] || item.status}
+                  <span className={`atelier-model-badge status-${pack.status}`}>
+                    {STATUS_LABELS[pack.status] || pack.status}
                   </span>
                 </div>
 
-                <p className="atelier-model-desc">{item.description}</p>
+                <p className="atelier-model-desc">{pack.description}</p>
+
                 <div className="atelier-model-meta">
-                  <span>Dung lượng: <strong>{formatBytes(item.installed ? item.installed_size_bytes : item.size_bytes)}</strong></span>
-                  <span>RAM khuyến nghị: <strong>{(item.min_ram_mb / 1024).toFixed(1)} GB</strong></span>
-                  <span>Phụ thuộc: {item.feature_dependency}</span>
+                  <span>Dung lượng: <strong>{formatBytes(pack.size_bytes)}</strong></span>
+                  <span>RAM khuyến nghị: <strong>{(pack.min_ram_mb / 1024).toFixed(1)} GB</strong></span>
+                  {pack.requires_runtime && !pack.runtime_ready && (
+                    <span>Tự động tải kèm runtime llama-server</span>
+                  )}
                 </div>
 
-                {item.installed_path && (
-                  <div className="atelier-model-path" title={item.installed_path}>
-                    Tệp cục bộ: <code>{item.installed_path}</code>
-                  </div>
-                )}
-
-                {(isWorking || item.can_resume) && (
+                {(isWorking || pack.can_resume) && (
                   <div className="atelier-model-progress-wrap">
                     <div className="atelier-model-progress-track">
-                      <div className="atelier-model-progress-fill" style={{ width: `${item.percent}%` }} />
+                      <div className="atelier-model-progress-fill" style={{ width: `${pack.percent}%` }} />
                     </div>
                     <div className="atelier-model-progress-text">
                       <span>
-                        {formatBytes(item.downloaded_bytes)} / {formatBytes(item.total_bytes)} ({item.percent}%)
+                        {pack.status === 'verifying'
+                          ? 'Đang kiểm tra tính toàn vẹn SHA-256...'
+                          : `${formatBytes(pack.downloaded_bytes)} / ${formatBytes(pack.total_bytes)} (${pack.percent}%)`}
                       </span>
-                      {item.status === 'downloading' && item.speed_mbps > 0 && (
-                        <span>{item.speed_mbps} MB/s</span>
+                      {pack.status === 'downloading' && pack.speed_mbps > 0 && (
+                        <span>{pack.speed_mbps} MB/s</span>
                       )}
                     </div>
                   </div>
                 )}
 
-                {item.warnings?.length > 0 && (
+                {pack.warnings?.length > 0 && (
                   <div className="atelier-model-warnings">
-                    {item.warnings.map((warn, idx) => (
+                    {pack.warnings.map((warn, idx) => (
                       <div key={idx} className="atelier-model-warning-line">
                         <AlertTriangle size={13} />
                         <span>{warn}</span>
@@ -272,23 +322,23 @@ export default function LocalModelsManager() {
                   </div>
                 )}
 
-                {item.error && (
+                {pack.error && (
                   <div className="atelier-model-error-line">
                     <AlertTriangle size={13} />
-                    <span>{item.error}</span>
+                    <span>{pack.error}</span>
                   </div>
                 )}
 
                 <div className="atelier-model-actions">
-                  {!item.installed && !isWorking && (
+                  {!pack.installed && !isWorking && (
                     <button
                       type="button"
                       className="atelier-models-btn primary"
                       disabled={isBusy}
-                      onClick={() => runAction(item.id, startModelDownload, `Đã bắt đầu tải ${item.display_name}.`)}
+                      onClick={() => runPackAction(pack.id, startPackDownload, `Đã bắt đầu tải gói "${pack.title}".`)}
                     >
                       <Download size={14} />
-                      <span>{item.can_resume ? 'Tiếp tục tải' : 'Tải xuống'}</span>
+                      <span>{pack.can_resume ? 'Tiếp tục tải' : 'Tải gói'}</span>
                     </button>
                   )}
 
@@ -297,42 +347,58 @@ export default function LocalModelsManager() {
                       type="button"
                       className="atelier-models-btn warning"
                       disabled={isBusy}
-                      onClick={() => runAction(item.id, cancelModelDownload, 'Đã tạm dừng tải xuống (có thể tiếp tục sau).')}
+                      onClick={() => runPackAction(pack.id, cancelPackDownload, 'Đã tạm dừng tải xuống (có thể tiếp tục sau).')}
                     >
                       <Square size={14} />
                       <span>Hủy tải</span>
                     </button>
                   )}
 
-                  {item.installed && !isWorking && (
+                  {pack.models_installed && !isWorking && (
                     <button
                       type="button"
                       className="atelier-models-btn secondary"
                       disabled={isBusy}
-                      onClick={() => runAction(item.id, verifyLocalModel)}
+                      onClick={() => handleVerifyPack(pack)}
                     >
                       <ShieldCheck size={14} />
                       <span>Kiểm tra toàn vẹn</span>
                     </button>
                   )}
 
-                  {(item.installed || item.can_resume) && !isWorking && (
+                  {(pack.models_installed || pack.can_resume) && !isWorking && (
                     <button
                       type="button"
                       className="atelier-models-btn danger"
-                      disabled={isBusy || item.in_use}
-                      title={item.in_use ? 'Không thể xóa model đang được sử dụng.' : 'Xóa tệp model khỏi ổ đĩa'}
+                      disabled={isBusy || pack.in_use}
+                      title={pack.in_use ? 'Không thể xóa khi gói AI đang được sử dụng.' : 'Xóa các tệp model của gói này'}
                       onClick={() => {
-                        if (window.confirm(`Xóa tệp model "${item.display_name}" khỏi ổ đĩa?`)) {
-                          runAction(item.id, deleteLocalModel, `Đã xóa ${item.display_name}.`);
+                        if (window.confirm(`Xóa toàn bộ tệp model của gói "${pack.title}" khỏi ổ đĩa?`)) {
+                          runPackAction(pack.id, deleteAiPack, `Đã xóa gói "${pack.title}".`);
                         }
                       }}
                     >
                       <Trash2 size={14} />
-                      <span>{item.in_use ? 'Đang sử dụng' : 'Xóa'}</span>
+                      <span>{pack.in_use ? 'Đang sử dụng' : 'Xóa gói'}</span>
                     </button>
                   )}
                 </div>
+
+                {memberModels.length > 0 && (
+                  <details className="atelier-model-details">
+                    <summary>Chi tiết thành phần ({memberModels.length} model)</summary>
+                    <div className="atelier-model-details-list">
+                      {memberModels.map((m) => (
+                        <div key={m.id} className="atelier-model-detail-row">
+                          <span>{m.display_name} ({formatBytes(m.size_bytes)})</span>
+                          <span className={`atelier-model-detail-state ${m.installed ? 'ok' : ''}`}>
+                            {m.installed ? 'Đã cài' : STATUS_LABELS[m.status] || 'Chưa cài'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </div>
             );
           })}

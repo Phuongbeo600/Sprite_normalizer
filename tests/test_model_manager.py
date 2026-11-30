@@ -10,11 +10,13 @@ Kiểm thử đơn vị và tích hợp cho ModelManagerService và API `/api/mo
 # 1. THƯ VIỆN NỀN TẢNG PYTHON (Kiểm thử, Hệ thống & Băm)
 # ========================================================
 import hashlib
+import io
 import json
 import os
 import shutil
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -67,7 +69,32 @@ class TestModelManager(unittest.TestCase):
         self.models_dir.mkdir(parents=True, exist_ok=True)
         self.manifest_path = self.tmp_dir / "models_manifest.json"
         self.manifest_data = {
-            "schema_version": 1,
+            "schema_version": 2,
+            "runtime": {
+                "id": "llama_cpp_runtime",
+                "display_name": "Runtime AI Local (llama-server)",
+                "archive_filename": "llama-cpp-win-x64.zip",
+                "download_url": "https://example.test/llama-cpp-win-x64.zip",
+                "target_relative_dir": "tools/llama-cpp",
+                "sha256": "",
+                "required_files": ["llama-server.exe", "llama.dll"],
+            },
+            "packs": [
+                {
+                    "id": "prompt_enhancer",
+                    "title": "Prompt Enhancer Offline",
+                    "description": "Test pack",
+                    "model_ids": ["hunyuan_enhancer"],
+                    "requires_runtime": True,
+                },
+                {
+                    "id": "rag_chatbot",
+                    "title": "Chatbot RAG Offline",
+                    "description": "Test rag pack",
+                    "model_ids": ["qwen_chat"],
+                    "requires_runtime": True,
+                },
+            ],
             "models": [
                 {
                     "id": "hunyuan_enhancer",
@@ -79,6 +106,7 @@ class TestModelManager(unittest.TestCase):
                     "kind": "gguf",
                     "slot_id": "hunyuan_enhancer",
                     "filename": "hunyuan-test.gguf",
+                    "subpath": "prompt_enhancer/hunyuan-test.gguf",
                     "dev_relative_path": "nonexistent/hunyuan-test.gguf",
                     "env_var": "",
                     "download_url": "https://example.test/hunyuan-test.gguf",
@@ -96,6 +124,7 @@ class TestModelManager(unittest.TestCase):
                     "kind": "gguf",
                     "slot_id": "qwen_chat",
                     "filename": "qwen-test.gguf",
+                    "subpath": "rag_chatbot/llm/qwen-test.gguf",
                     "dev_relative_path": "nonexistent/qwen-test.gguf",
                     "env_var": "",
                     "download_url": "https://example.test/qwen-test.gguf",
@@ -119,16 +148,26 @@ class TestModelManager(unittest.TestCase):
             "backend.services.model_manager_service.get_models_manifest_path",
             return_value=self.manifest_path,
         )
+        self.runtime_dir = self.tmp_dir / "tools" / "llama-cpp"
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        (self.runtime_dir / "llama-server.exe").write_bytes(b"MZ")
+        (self.runtime_dir / "llama.dll").write_bytes(b"DLL")
+        self.llama_patcher = patch(
+            "backend.services.model_manager_service.get_llama_server_exe",
+            return_value=self.runtime_dir / "llama-server.exe",
+        )
         self.in_use_patcher = patch.object(AiRuntimeManager, "is_slot_in_use", return_value=False)
         self.any_in_use_patcher = patch.object(AiRuntimeManager, "is_any_slot_in_use", return_value=False)
         self.env_patcher.start()
         self.manifest_patcher.start()
+        self.llama_patcher.start()
         self.in_use_patcher.start()
         self.any_in_use_patcher.start()
 
     def tearDown(self):
         self.any_in_use_patcher.stop()
         self.in_use_patcher.stop()
+        self.llama_patcher.stop()
         self.manifest_patcher.stop()
         self.env_patcher.stop()
         ModelManagerService._tasks.clear()
@@ -150,8 +189,10 @@ class TestModelManager(unittest.TestCase):
         self.assertEqual(verify["sha256"], VALID_GGUF_SHA256)
 
     def test_download_resume_from_partial_and_verify_sha256(self):
-        """Tiếp tục tải gián đoạn qua HTTP Range 206, xác minh SHA-256 và đổi tên nguyên tử."""
-        part_file = self.models_dir / "qwen-test.gguf.part"
+        """Tiếp tục tải gián đoạn qua HTTP Range 206 vào đúng thư mục con, xác minh SHA-256 và đổi tên nguyên tử."""
+        dest_file = self.models_dir / "rag_chatbot" / "llm" / "qwen-test.gguf"
+        dest_file.parent.mkdir(parents=True, exist_ok=True)
+        part_file = dest_file.with_name("qwen-test.gguf.part")
         split_at = 10
         part_file.write_bytes(VALID_GGUF_BYTES[:split_at])
         remainder = VALID_GGUF_BYTES[split_at:]
@@ -163,9 +204,25 @@ class TestModelManager(unittest.TestCase):
 
         self.assertEqual(mock_get.call_args.kwargs["headers"].get("Range"), f"bytes={split_at}-")
         self.assertEqual(task.status, "installed")
-        self.assertTrue((self.models_dir / "qwen-test.gguf").is_file())
+        self.assertTrue(dest_file.is_file())
         self.assertFalse(part_file.exists())
-        self.assertEqual((self.models_dir / "qwen-test.gguf").read_bytes(), VALID_GGUF_BYTES)
+        self.assertEqual(dest_file.read_bytes(), VALID_GGUF_BYTES)
+
+    def test_auto_download_and_extract_missing_llama_runtime(self):
+        """Khi thiếu runtime llama-server, hệ thống tự tải và giải nén an toàn vào tools/llama-cpp/."""
+        empty_rt_dir = self.tmp_dir / "empty_runtime"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("llama-server.exe", b"MZ-server")
+            zf.writestr("llama.dll", b"DLL-core")
+        zip_bytes = buf.getvalue()
+
+        with patch("backend.services.model_manager_service.get_llama_server_exe", return_value=empty_rt_dir / "llama-server.exe"), \
+             patch("backend.services.model_manager_service.requests.get", return_value=_FakeStreamResponse(200, zip_bytes)):
+            self.assertFalse(ModelManagerService._get_runtime_status()["installed"])
+            ModelManagerService._ensure_runtime_installed(MagicMock(is_set=lambda: False))
+            self.assertTrue(ModelManagerService._get_runtime_status()["installed"])
+            self.assertEqual((empty_rt_dir / "llama-server.exe").read_bytes(), b"MZ-server")
 
     def test_download_rejects_corrupted_sha256_and_cleans_part(self):
         """Từ chối tệp tải bị sai SHA-256 và tự động xóa tệp tạm hỏng."""

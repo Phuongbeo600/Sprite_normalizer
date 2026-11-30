@@ -111,3 +111,39 @@ def update_models_storage_dir(
         return ModelManagerService.set_models_dir(payload.models_dir)
     except ModelManagerError as err:
         raise HTTPException(status_code=err.status_code, detail=err.message)
+
+
+@models_router.post("/packs/{pack_id}/download")
+def download_ai_pack(
+    pack_id: str,
+    _: None = Depends(_require_model_write_permission),
+):
+    """Tải trọn gói một chức năng AI (tự động cài runtime llama.cpp nếu thiếu và tải các model phụ thuộc)."""
+    try:
+        return ModelManagerService.start_pack_download(pack_id)
+    except ModelManagerError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.message)
+
+
+@models_router.post("/packs/{pack_id}/cancel")
+def cancel_ai_pack_download(
+    pack_id: str,
+    _: None = Depends(_require_model_write_permission),
+):
+    """Tạm dừng / hủy tiến trình tải của một gói AI (giữ lại phần đã tải để tiếp tục sau)."""
+    try:
+        return ModelManagerService.cancel_pack_download(pack_id)
+    except ModelManagerError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.message)
+
+
+@models_router.delete("/packs/{pack_id}")
+def delete_ai_pack(
+    pack_id: str,
+    _: None = Depends(_require_model_write_permission),
+):
+    """Xóa toàn bộ tệp model thuộc một gói AI khỏi ổ đĩa (bị chặn nếu đang sử dụng)."""
+    try:
+        return ModelManagerService.delete_pack(pack_id)
+    except ModelManagerError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.message)

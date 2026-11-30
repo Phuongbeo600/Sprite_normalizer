@@ -130,7 +130,7 @@ def get_models_dir() -> Path:
 def resolve_model_path(dev_relative_path: str, desktop_filename: str, env_var: str = "") -> Path:
     """
     Phân giải đường dẫn tệp model GGUF:
-    Ưu tiên biến môi trường -> vị trí chuẩn trong dự án -> tệp tải qua Model Manager trong `get_models_dir()`.
+    Ưu tiên biến môi trường -> cấu trúc thư mục con trong `get_models_dir()` -> vị trí chuẩn trong dự án -> tệp phẳng trong `get_models_dir()`.
 
     @param {str} dev_relative_path Đường dẫn tương đối trong repo (vd `models/prompt_enhancer/promptenhancer-7b-Q4_K_M.gguf`).
     @param {str} desktop_filename Tên tệp chuẩn trong thư mục `models/`.
@@ -142,14 +142,19 @@ def resolve_model_path(dev_relative_path: str, desktop_filename: str, env_var: s
         if explicit:
             return Path(explicit).expanduser().resolve()
 
-    dev_candidate = get_bundle_root() / dev_relative_path
-    models_dir_candidate = get_models_dir() / desktop_filename
+    models_dir = get_models_dir()
+    normalized_rel = dev_relative_path.replace("\\", "/").lstrip("/")
+    subpath = normalized_rel[len("models/"):] if normalized_rel.startswith("models/") else normalized_rel
 
-    if dev_candidate.is_file():
-        return dev_candidate
-    if models_dir_candidate.is_file():
-        return models_dir_candidate
-    return dev_candidate
+    candidates = (
+        models_dir / subpath if subpath else models_dir / desktop_filename,
+        get_bundle_root() / dev_relative_path,
+        models_dir / desktop_filename,
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
 
 def get_llama_server_exe() -> Path:

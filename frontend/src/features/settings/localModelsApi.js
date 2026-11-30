@@ -93,3 +93,30 @@ export async function updateModelsStorageDir(modelsDir) {
   });
   return parseApiResponse(res);
 }
+
+/** Tải trọn gói một chức năng AI (tự động cài runtime nếu thiếu và tải các model thành phần). */
+export async function startPackDownload(packId) {
+  const res = await fetch(`${MODELS_API_BASE}/packs/${encodeURIComponent(packId)}/download`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return parseApiResponse(res);
+}
+
+/** Tạm dừng / hủy tiến trình tải của một gói AI (giữ lại phần đã tải để tiếp tục sau). */
+export async function cancelPackDownload(packId) {
+  const res = await fetch(`${MODELS_API_BASE}/packs/${encodeURIComponent(packId)}/cancel`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return parseApiResponse(res);
+}
+
+/** Xóa toàn bộ tệp model thuộc một gói AI khỏi ổ đĩa. */
+export async function deleteAiPack(packId) {
+  const res = await fetch(`${MODELS_API_BASE}/packs/${encodeURIComponent(packId)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  return parseApiResponse(res);
+}
