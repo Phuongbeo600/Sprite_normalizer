@@ -23,8 +23,7 @@ from sqlalchemy.orm import sessionmaker
 # serializers: Các hàm chuyển đổi dữ liệu an toàn
 from backend.repositories.serializers import (
     safe_json_loads,
-    safe_json_dumps,
-    deserialize_preset_record
+    safe_json_dumps
 )
 # TestbedMapRepository: Quản lý bản đồ sàn đấu testbed
 from backend.repositories.testbed_map_repository import TestbedMapRepository
@@ -50,7 +49,6 @@ class TestSerializers(unittest.TestCase):
     Bộ kiểm thử đơn vị cho module serializers.py:
     - Kiểm tra safe_json_loads với dữ liệu hợp lệ, chuỗi rỗng, None, chuỗi lỗi, và kiểu dict có sẵn.
     - Kiểm tra safe_json_dumps với dict, chuỗi, None.
-    - Kiểm tra deserialize_preset_record giải nén các cột JSON chính xác.
     """
 
     def test_safe_json_loads(self):
@@ -89,23 +87,6 @@ class TestSerializers(unittest.TestCase):
         # 4. Chuỗi có nội dung
         self.assertEqual(safe_json_dumps("test_string"), "test_string")
 
-    def test_deserialize_preset_record(self):
-        """Kiểm tra giải nén các trường JSON trong bản ghi preset."""
-        record = {
-            "id": 10,
-            "name": "Hero Preset",
-            "metrics_data": '{"cell_width": 32, "cell_height": 48}',
-            "profile_data": '{"role": "warrior"}',
-            "frame_actions_data": '{"idle": [0, 1]}'
-        }
-        deserialized = deserialize_preset_record(record)
-        self.assertEqual(deserialized["id"], 10)
-        self.assertEqual(deserialized["metrics_data"], {"cell_width": 32, "cell_height": 48})
-        self.assertEqual(deserialized["profile_data"], {"role": "warrior"})
-        self.assertEqual(deserialized["frame_actions_data"], {"idle": [0, 1]})
-
-        # Kiểm tra với bản ghi rỗng / None
-        self.assertIsNone(deserialize_preset_record(None))
 
 
 class TestTestbedRepositories(unittest.TestCase):

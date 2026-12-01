@@ -77,7 +77,6 @@ class TestGeminiImagenProvider(unittest.TestCase):
         res = self.provider.generate_images(
             api_key="valid-gemini-key",
             prompt="pixel art knight",
-            negative_prompt="blurry, modern",
             aspect_ratio="16:9",
             number_of_images=2
         )
@@ -87,7 +86,7 @@ class TestGeminiImagenProvider(unittest.TestCase):
         self.assertEqual(len(res.images), 2)
         self.assertEqual(res.images[0].b64_data, "fake_b64_img_1")
         self.assertEqual(res.provider_used, "gemini")
-        self.assertEqual(res.model_used, "imagen-3.0-generate-002")
+        self.assertEqual(res.model_used, "gemini-nano-banana-2.1")
 
     @patch("backend.providers.image_gen.base._post")
     def test_model_fallback_loop(self, mock_post):
@@ -165,12 +164,12 @@ class TestOpenAiDalleProvider(unittest.TestCase):
 
         mock_post.side_effect = respond
         result = self.provider.generate_images(
-            api_key="test-key", prompt="pixel knight", base_url="https://proxy.example/v1"
+            api_key="test-key", prompt="pixel knight"
         )
 
         self.assertEqual(result.images[0].b64_data, "sample_png")
         mock_post.assert_called_once_with(
-            "https://proxy.example/v1/images/generations",
+            "https://api.openai.com/v1/images/generations",
             json={
                 "model": "gpt-image-1.5",
                 "prompt": "pixel knight",
@@ -299,8 +298,8 @@ class TestImageGenProviderFactory(unittest.TestCase):
         openai = ImageGenProviderFactory.get_provider("openai")
         self.assertIsInstance(openai, OpenAiDalleProvider)
 
-        fallback = ImageGenProviderFactory.get_provider("unknown_provider")
-        self.assertIsInstance(fallback, GeminiImagenProvider)
+        with self.assertRaises(ValueError):
+            ImageGenProviderFactory.get_provider("unknown_provider")
 
     def test_register_new_provider(self):
         class MockCustomProvider(BaseImageGenProvider):
@@ -316,22 +315,12 @@ class TestImageGenService(unittest.TestCase):
     """
     Bộ kiểm thử đơn vị cho ImageGenService:
     - Điều phối luồng tạo ảnh qua Factory.
-    - Kiểm tra công tắc ai_enabled và bắt lỗi khi tắt.
     - Bắt lỗi khi thiếu API Key.
-    - Ghép style_preset và negative_prompt chuẩn xác.
+    - Ghép template và điều phối đúng nhà cung cấp.
     """
 
-    @patch("backend.services.ai_credentials_service.AiCredentialsService.is_ai_enabled", return_value=False)
-    def test_ai_disabled_raises_error(self, mock_ai_enabled):
-        """Bắt buộc báo lỗi nếu tính năng AI của dự án đang bị tắt."""
-        req = ImageGenRequest(project_id=1, prompt="warrior")
-        with self.assertRaises(ValueError) as ctx:
-            ImageGenService.generate_images(req)
-        self.assertIn("Tính năng AI hiện đang bị tắt", str(ctx.exception))
-
-    @patch("backend.services.ai_credentials_service.AiCredentialsService.is_ai_enabled", return_value=True)
     @patch("backend.services.ai_credentials_service.AiCredentialsService.resolve_image_configuration", return_value={"api_key": None, "provider": "gemini", "base_url": None, "model": None})
-    def test_missing_key_raises_error(self, mock_resolve, mock_ai_enabled):
+    def test_missing_key_raises_error(self, mock_resolve):
         """Bắt buộc báo lỗi khi chưa cấu hình API Key."""
         req = ImageGenRequest(project_id=1, prompt="mage")
         with self.assertRaises(ValueError) as ctx:
@@ -339,11 +328,10 @@ class TestImageGenService(unittest.TestCase):
         self.assertIn("Chưa cấu hình API Key", str(ctx.exception))
 
     @patch("backend.services.image_gen_service.load_fixed_reference_image_2_b64", return_value=None)
-    @patch("backend.services.ai_credentials_service.AiCredentialsService.is_ai_enabled", return_value=True)
-    @patch("backend.services.ai_credentials_service.AiCredentialsService.resolve_image_configuration", return_value={"api_key": "test-key-123", "provider": "gemini", "base_url": None, "model": None})
+    @patch("backend.services.ai_credentials_service.AiCredentialsService.resolve_image_configuration", return_value={"api_key": "test-key-123", "provider": "gemini", "base_url": None, "model": "test-image-model", "ready": True})
     @patch.object(GeminiImagenProvider, "generate_images")
-    def test_orchestration_delegates_to_provider(self, mock_gemini_gen, mock_resolve, mock_ai_enabled, mock_ref2):
-        """Kiểm tra điều phối ghép style_preset và ủy quyền thành công sang GeminiImagenProvider."""
+    def test_orchestration_delegates_to_provider(self, mock_gemini_gen, mock_resolve, mock_ref2):
+        """Kiểm tra điều phối template và ủy quyền thành công sang GeminiImagenProvider."""
         mock_gemini_gen.return_value = ImageGenResponse(
             status="success",
             message="OK",
@@ -355,8 +343,6 @@ class TestImageGenService(unittest.TestCase):
         req = ImageGenRequest(
             project_id=1,
             prompt="goblin",
-            style_preset="16-bit RPG",
-            negative_prompt="modern, 3D",
             aspect_ratio="1:1",
             number_of_images=1
         )
@@ -366,19 +352,16 @@ class TestImageGenService(unittest.TestCase):
         mock_gemini_gen.assert_called_once_with(
             api_key="test-key-123",
             prompt=build_prompt_from_request(req),
-            negative_prompt="modern, 3D",
             aspect_ratio="1:1",
             number_of_images=1,
-            base_url=None,
-            model=None,
+            model="test-image-model",
             image=None
         )
 
     @patch("backend.services.image_gen_service.load_fixed_reference_image_2_b64", return_value=None)
-    @patch("backend.services.ai_credentials_service.AiCredentialsService.is_ai_enabled", return_value=True)
-    @patch("backend.services.ai_credentials_service.AiCredentialsService.resolve_image_configuration", return_value={"api_key": "test-key-123", "provider": "gemini", "base_url": None, "model": None})
+    @patch("backend.services.ai_credentials_service.AiCredentialsService.resolve_image_configuration", return_value={"api_key": "test-key-123", "provider": "gemini", "base_url": None, "model": "test-image-model", "ready": True})
     @patch("backend.providers.image_gen.GeminiImagenProvider.generate_images")
-    def test_orchestration_with_reference_image_injects_hidden_prompt(self, mock_gemini_gen, mock_res, mock_ai_on, mock_ref2):
+    def test_orchestration_with_reference_image_injects_hidden_prompt(self, mock_gemini_gen, mock_res, mock_ref2):
         """Kiểm tra truyền ảnh mẫu tham chiếu sẽ tự động tiêm prompt ẩn yêu cầu AI căn cứ vào ảnh mẫu."""
         mock_gemini_gen.return_value = ImageGenResponse(
             status="success",
@@ -496,33 +479,34 @@ class TestVisionAndTextProviders(unittest.TestCase):
         self.gemini = GeminiProvider()
         self.openai = OpenAiProvider()
 
-    @patch("requests.post")
-    def test_gemini_connection(self, mock_post):
+    @patch("requests.get")
+    def test_gemini_connection(self, mock_get):
         mock_resp = MagicMock()
         mock_resp.status_code = 200
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
         ok, msg = self.gemini.test_connection("valid-key")
         self.assertTrue(ok)
-        self.assertIn("thành công", msg)
-        mock_post.assert_called_once()
-        call_headers = mock_post.call_args.kwargs.get("headers", {})
+        self.assertIn("200 OK", msg)
+        mock_get.assert_called_once()
+        call_headers = mock_get.call_args.kwargs.get("headers", {})
         self.assertEqual(call_headers.get("x-goog-api-key"), "valid-key")
-        self.assertNotIn("?key=", mock_post.call_args.args[0])
+        self.assertNotIn("?key=", mock_get.call_args.args[0])
+        self.assertIn("/v1beta/models/", mock_get.call_args.args[0])
 
-    @patch("requests.post")
-    def test_gemini_connection_custom_model(self, mock_post):
-        """Kiểm tra chỉ định model cụ thể được tôn trọng khi kiểm tra kết nối."""
+    @patch("requests.get")
+    def test_gemini_connection_custom_model(self, mock_get):
+        """Kiểm tra chỉ định model cụ thể được tôn trọng khi kiểm tra kết nối 0-token."""
         mock_resp = MagicMock()
         mock_resp.status_code = 200
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
-        ok, msg = self.gemini.test_connection("gemini-key", model="gemini-2.5-pro")
+        ok, msg = self.gemini.test_connection("gemini-key", model="imagen-3.0-generate-002")
         self.assertTrue(ok)
-        self.assertIn("gemini-2.5-pro", msg)
-        self.assertIn("gemini-2.5-pro", mock_post.call_args.args[0])
+        self.assertIn("imagen-3.0-generate-002", msg)
+        self.assertTrue(mock_get.call_args.args[0].endswith("/v1beta/models/imagen-3.0-generate-002"))
 
-    @patch("requests.post")
-    def test_gemini_error_403_billing(self, mock_post):
+    @patch("requests.get")
+    def test_gemini_error_403_billing(self, mock_get):
         """Kiểm tra phản hồi 403 Billing bóc tách thông điệp rõ ràng."""
         mock_resp = MagicMock()
         mock_resp.status_code = 403
@@ -530,24 +514,23 @@ class TestVisionAndTextProviders(unittest.TestCase):
         mock_resp.json.return_value = {
             "error": {"code": 403, "message": "The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing."}
         }
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
         ok, msg = self.gemini.test_connection("gemini-key", model="gemini-2.5-flash")
         self.assertFalse(ok)
         self.assertIn("403", msg)
-        self.assertIn("Billing", msg)
         with self.assertRaises(AiProviderError) as ctx:
             self.gemini._parse_and_raise_error(mock_resp, "gemini-2.5-flash", "gemini-key")
         self.assertEqual(ctx.exception.status_code, 403)
 
-    @patch("requests.post")
-    def test_gemini_error_401_invalid_key(self, mock_post):
+    @patch("requests.get")
+    def test_gemini_error_401_invalid_key(self, mock_get):
         """Kiểm tra phản hồi 401 ném AiProviderError với status 401."""
         mock_resp = MagicMock()
         mock_resp.status_code = 401
         mock_resp.text = '{"error": {"code": 401, "message": "API key not valid"}}'
         mock_resp.json.return_value = {"error": {"code": 401, "message": "API key not valid"}}
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
         ok, msg = self.gemini.test_connection("bad-key")
         self.assertFalse(ok)
@@ -556,14 +539,14 @@ class TestVisionAndTextProviders(unittest.TestCase):
             self.gemini._parse_and_raise_error(mock_resp, "gemini-2.5-flash", "bad-key")
         self.assertEqual(ctx.exception.status_code, 401)
 
-    @patch("requests.post")
-    def test_gemini_error_404_model_not_found(self, mock_post):
+    @patch("requests.get")
+    def test_gemini_error_404_model_not_found(self, mock_get):
         """Kiểm tra phản hồi 404 mô hình không tồn tại."""
         mock_resp = MagicMock()
         mock_resp.status_code = 404
         mock_resp.text = '{"error": {"code": 404, "message": "models/gemini-old is not found"}}'
         mock_resp.json.return_value = {"error": {"code": 404, "message": "models/gemini-old is not found"}}
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
         ok, msg = self.gemini.test_connection("gemini-key", model="gemini-old")
         self.assertFalse(ok)
@@ -572,14 +555,14 @@ class TestVisionAndTextProviders(unittest.TestCase):
             self.gemini._parse_and_raise_error(mock_resp, "gemini-old", "gemini-key")
         self.assertEqual(ctx.exception.status_code, 404)
 
-    @patch("requests.post")
-    def test_gemini_error_429_quota(self, mock_post):
+    @patch("requests.get")
+    def test_gemini_error_429_quota(self, mock_get):
         """Kiểm tra phản hồi 429 vượt hạn mức quota."""
         mock_resp = MagicMock()
         mock_resp.status_code = 429
         mock_resp.text = '{"error": {"code": 429, "message": "Resource has been exhausted"}}'
         mock_resp.json.return_value = {"error": {"code": 429, "message": "Resource has been exhausted"}}
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
         ok, msg = self.gemini.test_connection("gemini-key", model="gemini-2.5-flash")
         self.assertFalse(ok)
@@ -588,38 +571,39 @@ class TestVisionAndTextProviders(unittest.TestCase):
             self.gemini._parse_and_raise_error(mock_resp, "gemini-2.5-flash", "gemini-key")
         self.assertEqual(ctx.exception.status_code, 429)
 
-    @patch("requests.post")
-    def test_gemini_no_leaked_key_in_error(self, mock_post):
+    @patch("requests.get")
+    def test_gemini_no_leaked_key_in_error(self, mock_get):
         """Kiểm tra khóa API không bị rò rỉ trong thông điệp lỗi."""
         mock_resp = MagicMock()
         mock_resp.status_code = 400
         secret_key = "AIzaSySecretKey12345"
         mock_resp.text = f'{{"error": {{"code": 400, "message": "Bad request with key {secret_key}"}}}}'
         mock_resp.json.return_value = {"error": {"code": 400, "message": f"Bad request with key {secret_key}"}}
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
         ok, msg = self.gemini.test_connection(secret_key, model="gemini-2.5-flash")
         self.assertFalse(ok)
         self.assertNotIn(secret_key, msg)
         self.assertIn("[REDACTED_API_KEY]", msg)
 
-    @patch("requests.post")
-    def test_openai_connection(self, mock_post):
+    @patch("requests.get")
+    def test_openai_connection(self, mock_get):
         mock_resp = MagicMock()
         mock_resp.status_code = 200
-        mock_post.return_value = mock_resp
-        ok, msg = self.openai.test_connection("valid-key")
+        mock_get.return_value = mock_resp
+        ok, msg = self.openai.test_connection("valid-key", model="gpt-image-2.6-sunburst")
         self.assertTrue(ok)
-        self.assertIn("thành công", msg)
+        self.assertIn("200 OK", msg)
+        self.assertTrue(mock_get.call_args.args[0].endswith("/models/gpt-image-2.6-sunburst"))
 
-    @patch("requests.post")
-    def test_openai_error_401(self, mock_post):
+    @patch("requests.get")
+    def test_openai_error_401(self, mock_get):
         """Kiểm tra OpenAI phản hồi 401 trả về thông điệp chuẩn hóa và ném AiProviderError."""
         mock_resp = MagicMock()
         mock_resp.status_code = 401
         mock_resp.text = '{"error": {"message": "Incorrect API key provided"}}'
         mock_resp.json.return_value = {"error": {"message": "Incorrect API key provided"}}
-        mock_post.return_value = mock_resp
+        mock_get.return_value = mock_resp
 
         ok, msg = self.openai.test_connection("bad-key", model="gpt-4o-mini")
         self.assertFalse(ok)

@@ -61,15 +61,12 @@ class ImageGenRequest(BaseModel):
     native_size_wh: Optional[tuple[int, int]] = Field(None, description="grid.native_size_wh từ Tab Phân tích: (rộng, cao) pixel thật")
     prompt: str = Field(..., description="Văn bản mô tả nhân vật / sprite cần sinh")
     image: Optional[str] = Field(None, description="Ảnh mẫu tham chiếu (chuỗi Base64 hoặc Data URL)")
-    negative_prompt: Optional[str] = Field(None, description="Các chi tiết cần loại trừ (nếu mô hình hỗ trợ)")
     project_id: Optional[int] = Field(None, description="Mã dự án để tự động trích xuất API Key trong MySQL")
     aspect_ratio: str = Field("1:1", description="Tỉ lệ khung hình mong muốn: 1:1, 3:4, 4:3, 16:9")
     number_of_images: int = Field(1, ge=1, le=4, description="Số lượng ảnh cần sinh (từ 1 đến 4)")
-    style_preset: Optional[str] = Field(None, description="Thẻ phong cách định sẵn (Pixel Art, Sprite Sheet, Chibi...)")
     provider: Optional[str] = Field(None, description="Ghi đè nhà cung cấp ('gemini' hoặc 'openai')")
     model: Optional[str] = Field(None, description="Mô hình AI tạo ảnh cụ thể")
     api_key: Optional[str] = Field(None, description="Ghi đè khóa API nếu người dùng truyền trực tiếp")
-    base_url: Optional[str] = Field(None, description="Ghi đè máy chủ proxy nếu dùng OpenAI")
     metrics: Optional[Dict[str, Any]] = Field(None, description="Số đo giải phẫu tự động từ Tab Phân tích")
     region_measurements: Optional[Dict[str, Any]] = Field(None, description="Báo cáo lát cắt tự động từ Tab Phân tích")
     manual_region_measurements: Optional[Dict[str, Any]] = Field(None, description="Báo cáo đo đoạn thẳng thủ công (Point-to-Point) từ Tab Phân tích")
@@ -98,7 +95,6 @@ class LocalEnhancerStatusResponse(BaseModel):
 class PromptEnhanceRequest(BaseModel):
     """Schema yêu cầu gợi ý và nâng cao mô tả nhân vật qua luồng SSE từ AI Local."""
     prompt: str = Field(..., min_length=1, max_length=2000, description="Mô tả nhân vật thô do người dùng nhập")
-    style_preset: Optional[str] = Field(None, description="Phong cách tham khảo tùy chọn nếu có")
     auto_start: bool = Field(True, description="Tự động khởi chạy mô hình AI Local nếu đang tắt")
 
 

@@ -53,16 +53,6 @@ class TestScopedAiConfig(unittest.TestCase):
                 api_key="direct", provider="openai", base_url="https://direct.example", scope="chat",
             ), ("direct", "openai", "https://direct.example"))
 
-    def test_environment_key_enables_only_its_scope(self):
-        """Khóa Chatbox hợp lệ vượt cờ tắt, không kích hoạt nhầm phân tích."""
-        service = MagicMock()
-        service.get_api_config.return_value = {"ai_enabled": False}
-        with patch.dict(os.environ, {"CHAT_API_KEY": "chat-secret"}, clear=True):
-            self.assertTrue(AiCredentialsService.is_ai_enabled(
-                7, db=MagicMock(), project_service=service, scope="chat"))
-            self.assertFalse(AiCredentialsService.is_ai_enabled(
-                7, db=MagicMock(), project_service=service, scope="analysis"))
-
     def test_explicit_credentials_override_full_scope(self):
         """Cấu hình trực tiếp thay được cả khóa, nhà cung cấp và địa chỉ mặc định."""
         with patch.dict(os.environ, {
@@ -74,27 +64,15 @@ class TestScopedAiConfig(unittest.TestCase):
             ), ("direct", "gemini", "https://direct.example"))
             self.assertEqual(AiCredentialsService.resolve_model(model="direct-model", scope="chat"), "direct-model")
 
-    def test_scoped_provider_uses_legacy_key_to_enable_ai(self):
-        """Khóa chung của nhà cung cấp nghiệp vụ phải vượt cờ tắt dự án."""
-        service = MagicMock()
-        service.get_api_config.return_value = {"ai_enabled": False}
-        with patch.dict(os.environ, {
-            "AI_PROVIDER": "gemini", "OPENAI_API_KEY": "legacy-openai-key",
-            "CHAT_AI_PROVIDER": "openai", "ANALYSIS_AI_PROVIDER": "openai",
-        }, clear=True):
-            for scope in ("chat", "analysis"):
-                self.assertTrue(AiCredentialsService.is_ai_enabled(
-                    7, db=MagicMock(), project_service=service, scope=scope))
-
     def test_deepseek_host_selects_deepseek_chat_only_for_exact_hostname(self):
         """Chỉ máy chủ api.deepseek.com mới chọn deepseek-chat; tên miền giả mạo dùng cấu hình proxy."""
         response = MagicMock(status_code=200)
-        with patch("backend.providers.openai_provider.requests.post", return_value=response) as post:
+        with patch("backend.providers.openai_provider.requests.get", return_value=response) as get_req:
             ok, _ = OpenAiProvider().test_connection("secret", base_url="https://api.deepseek.com/v1")
         self.assertTrue(ok)
-        self.assertEqual(post.call_args.kwargs["json"]["model"], "deepseek-chat")
+        self.assertTrue(get_req.call_args.args[0].endswith("/models/deepseek-chat"))
 
-        with patch("backend.providers.openai_provider.requests.post", return_value=response) as post_spoof:
+        with patch("backend.providers.openai_provider.requests.get", return_value=response) as get_spoof:
             ok_spoof, _ = OpenAiProvider().test_connection("secret", base_url="https://api.deepseek.com.example/v1")
         self.assertTrue(ok_spoof)
-        self.assertNotEqual(post_spoof.call_args.kwargs["json"]["model"], "deepseek-chat")
+        self.assertFalse(get_spoof.call_args.args[0].endswith("/models/deepseek-chat"))

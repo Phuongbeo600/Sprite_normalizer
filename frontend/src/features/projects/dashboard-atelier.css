@@ -40,6 +40,65 @@
   z-index: 1;
 }
 
+/* Một lớp khoảng cách chung cho sidebar và trang danh sách dự án.
+   Không áp dụng vào các màn hình đang làm việc bên trong dự án. */
+.app-layout.atelier-app-layout.is-project-dashboard {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  padding: 24px;
+  gap: 24px;
+}
+
+.is-project-dashboard .minimal-sidebar {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.is-project-dashboard .main-content-viewport {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.is-project-dashboard .atelier-dashboard-root {
+  width: 100%;
+  flex-shrink: 0;
+  padding: 0 0 24px;
+  gap: 24px;
+}
+
+/* Nội dung dài cuộn trong viewport, không ép banner co lại và cắt tiêu đề. */
+.is-project-dashboard .atelier-dashboard-root > * {
+  flex-shrink: 0;
+}
+
+.is-project-dashboard .atelier-hero-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.is-project-dashboard .atelier-hero-stats {
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .app-layout.atelier-app-layout.is-project-dashboard {
+    padding: 16px;
+    gap: 16px;
+  }
+
+  .is-project-dashboard .atelier-hero-banner {
+    flex-wrap: wrap;
+    padding: 24px;
+  }
+
+  .is-project-dashboard .atelier-dashboard-root {
+    gap: 16px;
+  }
+}
+
 /* ============================================================================
    4. BANNER TOÀN CẢNH ATELIER (ATMOSPHERIC HERO SECTION)
    ============================================================================ */
@@ -357,12 +416,6 @@
   margin: 0;
 }
 
-.atelier-quick-create-sub {
-  font-size: 0.78rem;
-  color: var(--atl-text-tertiary);
-  margin: 0;
-}
-
 /* 6b. Thẻ Dự Án Kính Mờ (Project Grid Card) */
 .atelier-project-grid-card {
   display: flex;
@@ -485,23 +538,6 @@
 
 .atelier-project-grid-card:hover .atelier-card-title {
   color: var(--atl-amethyst-light);
-}
-
-.atelier-card-status-text {
-  font-size: 0.76rem;
-  color: var(--atl-text-tertiary);
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.atelier-card-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--atl-emerald);
-  box-shadow: 0 0 6px var(--atl-emerald);
 }
 
 /* Chân Thẻ Dự Án (Card Footer Actions) */

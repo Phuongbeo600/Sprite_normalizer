@@ -66,12 +66,9 @@ export default function App() {
     }
   });
   const [currentProject, setCurrentProject] = useState(null);
-  // Dữ liệu preset nạp từ thư viện sang Studio
-  const [loadedPresetData, setLoadedPresetData] = useState(null);
 
-  // Dữ liệu prompt & negative prompt chuyển từ Studio sang Tạo ảnh AI
+  // Dữ liệu prompt và ảnh tham chiếu chuyển từ Studio sang Tạo ảnh AI
   const [imageGenPrompt, setImageGenPrompt] = useState('');
-  const [imageGenNegativePrompt, setImageGenNegativePrompt] = useState('');
   // Ảnh mẫu tham chiếu và số đo giải phẫu được chuyển tiếp từ Studio sang Tạo ảnh AI
   const [imageGenReferenceImage, setImageGenReferenceImage] = useState(null);
   const [imageGenAnatomyData, setImageGenAnatomyData] = useState(null);
@@ -84,17 +81,13 @@ export default function App() {
   const [transferredImageForGodot, setTransferredImageForGodot] = useState(null);
   // Danh sách ID nhân vật được tích chọn từ Kho tài nguyên để đưa vào Godot Testbed
   const [selectedGodotCharIds, setSelectedGodotCharIds] = useState(null);
-  // Trạng thái bật/tắt toàn bộ tính năng AI của dự án hiện tại (mặc định true)
-  const [isAiEnabled, setIsAiEnabled] = useState(true);
   // Trạng thái hiển thị modal hồ sơ cá nhân
   const [showProfileModal, setShowProfileModal] = useState(false);
   const { transition, openProject, cancelTransition } = useProjectTransition({
     userId: currentUser?.id,
-    onReady: (project, aiEnabled) => {
-      setIsAiEnabled(aiEnabled);
+    onReady: (project) => {
       setCurrentProject(project);
       setActiveTab('analysis');
-      setLoadedPresetData(null);
     },
   });
 
@@ -129,21 +122,18 @@ export default function App() {
   };
 
   /**
-   * Chuyển prompt, negative prompt, ảnh mẫu và số đo giải phẫu từ màn hình Phân tích sang màn hình Tạo ảnh AI.
+   * Chuyển prompt, ảnh mẫu và số đo giải phẫu từ màn hình Phân tích sang màn hình Tạo ảnh AI.
    * 
    * @param {string} promptText Nội dung prompt cần tạo ảnh.
-   * @param {string} [negativePromptText] Nội dung lệnh cấm cần loại trừ.
    * @param {File|string|null} [referenceImage] Tệp hoặc Data URL ảnh mẫu tham chiếu.
    * @param {Object|null} [anatomyData] Số đo giải phẫu tự động và thủ công từ Tab Phân tích.
    */
   const handleSendPromptToImageGen = (
     promptText,
-    negativePromptText = '',
     referenceImage = null,
     anatomyData = null
   ) => {
     setImageGenPrompt(promptText);
-    setImageGenNegativePrompt(negativePromptText || '');
     setImageGenReferenceImage(referenceImage);
     setImageGenAnatomyData(anatomyData);
     setActiveTab('image_gen');
@@ -191,7 +181,6 @@ export default function App() {
     cancelTransition();
     setCurrentProject(null);
     setActiveTab('projects');
-    setLoadedPresetData(null);
   };
 
   /**
@@ -231,16 +220,6 @@ export default function App() {
   };
 
   /**
-   * Nạp ngược dữ liệu một bản ghi preset vào Studio để làm việc tiếp.
-   * 
-   * @param {Object} preset Dữ liệu chi tiết bản ghi.
-   */
-  const handleLoadPresetToStudio = (preset) => {
-    setLoadedPresetData(preset);
-    setActiveTab('analysis');
-  };
-
-  /**
    * Quay lại màn hình làm việc từ Trung tâm Hướng dẫn (Help Center).
    */
   const handleReturnFromHelp = () => {
@@ -264,13 +243,12 @@ export default function App() {
   return (
     <AiModeProvider key={currentUser.id}>
     <>
-    <div className={`app-layout atelier-app-layout${currentProject ? ' is-in-project' : ''}`} inert={transition ? '' : undefined} aria-hidden={transition ? true : undefined}>
+    <div className={`app-layout atelier-app-layout${currentProject ? ' is-in-project' : ''}${activeTab === 'projects' && currentUser?.role !== 'admin' ? ' is-project-dashboard' : ''}`} inert={transition ? '' : undefined} aria-hidden={transition ? true : undefined}>
       {/* 1. Sidebar Cột Trái Cố Định */}
       <Sidebar
         activeTab={activeTab}
         currentProject={currentProject}
         onSelectTab={setActiveTab}
-        isAiEnabled={isAiEnabled}
         currentUser={currentUser}
         onLogout={handleRequestLogout}
         onOpenProfile={() => setShowProfileModal(true)}
@@ -296,10 +274,7 @@ export default function App() {
               <ProjectTabs
                 activeTab={activeTab}
                 currentProject={currentProject}
-                loadedPresetData={loadedPresetData}
-                isAiEnabled={isAiEnabled}
                 imageGenPrompt={imageGenPrompt}
-                imageGenNegativePrompt={imageGenNegativePrompt}
                 imageGenReferenceImage={imageGenReferenceImage}
                 imageGenAnatomyData={imageGenAnatomyData}
                 transferredImageForWorkspace={transferredImageForWorkspace}
@@ -311,10 +286,8 @@ export default function App() {
                 onSendPromptToImageGen={handleSendPromptToImageGen}
                 onTransferToWorkspace={handleTransferToWorkspace}
                 onTransferToGodot={handleTransferToGodot}
-                onLoadPresetToStudio={handleLoadPresetToStudio}
                 onDeployCharactersToGodot={handleDeployCharactersToGodot}
                 onSelectTab={setActiveTab}
-                onAiEnabledChange={setIsAiEnabled}
                 onResetDeployedFilter={() => setSelectedGodotCharIds(null)}
               />
             )}

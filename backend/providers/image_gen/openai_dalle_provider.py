@@ -89,10 +89,8 @@ class OpenAiDalleProvider(BaseImageGenProvider):
         self,
         api_key: str,
         prompt: str,
-        negative_prompt: Optional[str] = None,
         aspect_ratio: str = "1:1",
         number_of_images: int = 1,
-        base_url: Optional[str] = None,
         model: Optional[str] = None,
         image: Optional[str] = None,
         reference_image_2: Optional[str] = None
@@ -104,17 +102,15 @@ class OpenAiDalleProvider(BaseImageGenProvider):
 
         @param {str} api_key Khóa OpenAI API.
         @param {str} prompt Lời nhắc mô tả ảnh cần tạo.
-        @param {Optional[str]} negative_prompt Lời nhắc các chi tiết cần loại bỏ.
         @param {str} aspect_ratio Tỉ lệ khung hình ('1:1', '3:4', '4:3', '16:9', '9:16').
         @param {int} number_of_images Số lượng ảnh (DALL-E 3 hỗ trợ n=1 trên mỗi request).
-        @param {Optional[str]} base_url Địa chỉ máy chủ OpenAI hoặc Proxy.
         @param {Optional[str]} model Mô hình tạo ảnh OpenAI cụ thể nếu có.
         @param {Optional[str]} image Chuỗi Base64 ảnh mẫu tham chiếu số 1 nếu có.
         @param {Optional[str]} reference_image_2 Chuỗi Base64 ảnh tham chiếu số 2 cố định nếu có.
         @returns {ImageGenResponse} Danh sách các ảnh đã được tạo kèm metadata.
         """
         deadline = time.monotonic() + self.NETWORK_BUDGET_SECONDS
-        clean_base = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
+        clean_base = self.DEFAULT_BASE_URL
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json"
@@ -131,11 +127,6 @@ class OpenAiDalleProvider(BaseImageGenProvider):
         else:
             dalle_size = "1024x1024"
 
-        # Ghép phần lệnh cấm vào prompt cho DALL-E nếu có
-        final_openai_prompt = prompt
-        if negative_prompt:
-            final_openai_prompt = f"{prompt}\n\n[NEGATIVE CONSTRAINTS / DO NOT INCLUDE]: {negative_prompt}"
-
         # Khi có ảnh, mọi model đều đi qua edits; dịch vụ đích quyết định khả năng hỗ trợ.
         # Không chuyển ngầm sang generations nếu chỉnh ảnh thất bại.
         reference_entries = []
@@ -147,7 +138,7 @@ class OpenAiDalleProvider(BaseImageGenProvider):
         url = f"{clean_base}/images/generations"
         payload: Dict[str, Any] = {
             "model": eff_model,
-            "prompt": final_openai_prompt,
+            "prompt": prompt,
             "n": 1,
             "size": dalle_size
         }

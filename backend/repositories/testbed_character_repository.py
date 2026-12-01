@@ -87,7 +87,8 @@ class TestbedCharacterRepository(BaseRepository):
         fps: int = 8,
         scale_ratio: float = 1.0,
         pos_x: int = 260,
-        order_index: int = 0
+        order_index: int = 0,
+        commit: bool = True
     ) -> int:
         """
         Tạo mới một dòng nhân vật thử nghiệm trong bảng testbed_characters.
@@ -101,6 +102,7 @@ class TestbedCharacterRepository(BaseRepository):
         @param scale_ratio: Tỷ lệ co giãn hiển thị
         @param pos_x: Tọa độ đứng trục X
         @param order_index: Thứ tự ưu tiên hiển thị
+        @param commit: Có kết thúc giao dịch ngay hay do bên gọi quản lý
         @returns: ID của bản ghi nhân vật vừa tạo
         """
         sql = text("""
@@ -117,7 +119,8 @@ class TestbedCharacterRepository(BaseRepository):
             "pos_x": pos_x,
             "order_index": order_index
         })
-        db.commit()
+        if commit:
+            db.commit()
         return result.lastrowid
 
     def update_character(
@@ -125,7 +128,8 @@ class TestbedCharacterRepository(BaseRepository):
         db: Session,
         char_id: int,
         project_id: int,
-        updates: Dict[str, Any]
+        updates: Dict[str, Any],
+        commit: bool = True
     ) -> bool:
         """
         Cập nhật các thuộc tính linh hoạt của nhân vật (tên, scale, vị trí X, fps, thứ tự).
@@ -134,6 +138,7 @@ class TestbedCharacterRepository(BaseRepository):
         @param char_id: Mã nhân vật cần cập nhật
         @param project_id: Mã dự án
         @param updates: Từ điển chứa các trường cần sửa đổi
+        @param commit: Có kết thúc giao dịch ngay hay do bên gọi quản lý
         @returns: True nếu cập nhật thành công ít nhất một bản ghi
         """
         allowed_fields = {"name", "cell_width", "cell_height", "fps", "scale_ratio", "pos_x", "order_index"}
@@ -154,7 +159,8 @@ class TestbedCharacterRepository(BaseRepository):
             WHERE id = :id AND project_id = :project_id;
         """
         result = db.execute(text(sql_str), params)
-        db.commit()
+        if commit:
+            db.commit()
         return result.rowcount > 0
 
     def delete_character(self, db: Session, char_id: int, project_id: int) -> bool:

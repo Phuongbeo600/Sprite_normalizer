@@ -115,7 +115,7 @@ def request_needs_translation(request: Any) -> bool:
         isinstance(value, str) and _needs_translation_to_english(value)
         for value in (
             _read_request_field(request, name)
-            for name in ("prompt", "style_preset", "anatomical_description", "color_count_description")
+            for name in ("prompt", "anatomical_description", "color_count_description")
         )
     )
 
@@ -278,7 +278,7 @@ def build_final_prompt(parts: ImageGenPromptParts) -> str:
 def build_prompt_from_request(request: Any, *, translation_configuration=None) -> str:
     """
     Pipeline xây dựng prompt hoàn chỉnh từ yêu cầu tạo ảnh:
-    1. Lấy prompt người dùng (kèm style_preset nếu có).
+    1. Lấy prompt người dùng.
     2. Bắt buộc đưa về tiếng Anh nếu đầu vào vẫn còn tiếng Việt (dùng cache LRU nếu đã dịch trước).
     3. Giải mã Ảnh 1 một lần (nếu có), nối ánh xạ giải phẫu và số lượng màu giới hạn đo được.
     4. Ghép toàn bộ vào template và trả về final prompt.
@@ -286,13 +286,10 @@ def build_prompt_from_request(request: Any, *, translation_configuration=None) -
     @param {Any} request Yêu cầu tạo ảnh (ImageGenRequest hoặc dict tương thích).
     @returns {str} Final prompt hoàn chỉnh gửi sang Provider.
     """
-    # 1. Lấy prompt người dùng và kết hợp style_preset nếu có
+    # 1. Lấy prompt người dùng
     raw_prompt = _read_request_field(request, "prompt", "")
-    raw_style = _read_request_field(request, "style_preset")
 
     user_prompt = (raw_prompt or "").strip()
-    if isinstance(raw_style, str) and raw_style.strip():
-        user_prompt = f"{user_prompt}, Style: {raw_style.strip()}"
 
     # 2. Bảo đảm prompt đưa vào template luôn là tiếng Anh (0ms nếu Frontend đã gửi tiếng Anh)
     english_user_prompt = _translate_to_english_if_needed(user_prompt, translation_configuration)

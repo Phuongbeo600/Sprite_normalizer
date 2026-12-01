@@ -35,7 +35,7 @@ test('tạo ảnh giữ payload một ảnh vuông, đồng bộ prompt và thê
   const calls = [];
   let index = 0;
   const session = mountHook(`${root}image-generation/useImageGeneration.js`, 'useImageGeneration', {
-    currentProject: { id: 7 }, incomingPrompt: '  Mage  ', incomingNegativePrompt: ' blur ',
+    currentProject: { id: 7 }, incomingPrompt: '  Mage  ',
   }, { fetch: async (url, options) => {
     calls.push([url, options]);
     return jsonResponse(url.includes('/status') ? { provider: 'openai', ready: true }
@@ -45,8 +45,8 @@ test('tạo ảnh giữ payload một ảnh vuông, đồng bộ prompt và thê
   assert.equal(calls[0][0], '/api/image-gen/status?project_id=7');
   assert.equal(session.value.prompt, 'Mage');
   await session.value.handleGenerateImage(); session.render();
-  assert.deepEqual(JSON.parse(calls[1][1].body), { prompt: 'Mage', negative_prompt: 'blur', project_id: 7,
-    aspect_ratio: '1:1', number_of_images: 1, style_preset: null, image: null, native_size_wh: null, metrics: null, region_measurements: null, manual_region_measurements: null, color_count: null });
+  assert.deepEqual(JSON.parse(calls[1][1].body), { prompt: 'Mage', project_id: 7,
+    aspect_ratio: '1:1', number_of_images: 1, image: null, native_size_wh: null, metrics: null, region_measurements: null, manual_region_measurements: null, color_count: null });
   await session.value.handleGenerateImage(); session.render();
   assert.equal(session.value.generatedGallery[0].id, 2);
   assert.equal(session.value.generatedGallery[1].id, 1);
@@ -57,7 +57,7 @@ test('tạo ảnh giữ payload một ảnh vuông, đồng bộ prompt và thê
 test('tạo ảnh báo lỗi API và không gửi prompt rỗng', async () => {
   let count = 0;
   const session = mountHook(`${root}image-generation/useImageGeneration.js`, 'useImageGeneration', {
-    currentProject: null, incomingPrompt: '', incomingNegativePrompt: '',
+    currentProject: null, incomingPrompt: '',
   }, { fetch: async () => { count++; return jsonResponse({ detail: 'provider error' }, false); } });
   await session.value.handleGenerateImage(); session.render();
   assert.equal(count, 0);
@@ -72,21 +72,60 @@ test('kho tài nguyên chỉ tải một đợt khi mở, tải lại khi quay l
   const calls = [];
   const props = { currentProject: { id: 4 }, isActive: true };
   const session = mountHook(`${root}project-assets/useProjectAssets.js`, 'useProjectAssets', props, {
-    fetch: async (url) => { calls.push(url); return jsonResponse({ data: [], sprites: [], characters: [] }); },
+    fetch: async (url) => {
+      calls.push(url);
+      if (url.startsWith('/api/sprites?')) return jsonResponse({ sprites: [{ id: 2 }] });
+      if (url.startsWith('/api/testbed/characters?')) return jsonResponse({ characters: [{ id: 3 }] });
+      if (url.startsWith('/api/testbed/map?')) return jsonResponse({ status: 'success', map_image_base64: 'map' });
+      throw new Error(`Yêu cầu ngoài kho tài nguyên hiện tại: ${url}`);
+    },
   });
   session.flushEffects(); await tick(); session.render(); session.flushEffects();
-  assert.equal(calls.length, 4);
+  assert.deepEqual(calls, ['/api/sprites?project_id=4', '/api/testbed/characters?project_id=4', '/api/testbed/map?project_id=4']);
+  assert.equal(session.value.sprites[0].id, 2);
+  assert.equal(session.value.characters[0].id, 3);
+  assert.equal(session.value.mapData.map_image_base64, 'map');
+  assert.equal(session.value.loading, false);
   session.render({ ...props, isActive: false }); session.flushEffects(); await tick();
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 3);
   session.render(props); session.flushEffects(); await tick();
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 6);
+  assert.equal(calls.some((url) => url.includes('character-presets')), false);
 });
 
-test('nạp hồ sơ vẫn giữ dữ liệu hình học dự phòng', () => {
-  const session = mountHook(`${root}character-analysis/useAnalysisSession.js`, 'useAnalysisSession', {
-    currentProject: { id: 1 }, isActive: true,
-    loadedPresetData: { metrics_data: { heads_tall: 4 }, profile_data: {} },
+test('phân tích ảnh mới gửi đúng tệp, đọc bảng màu và xóa kết quả khi đổi ảnh', async () => {
+  const calls = [];
+  const revoked = [];
+  const session = mountHook(`${root}character-analysis/useAnalysisSession.js`, 'useAnalysisSession', {}, {
+    FormData,
+    URL: { createObjectURL: (file) => `blob:${file.name}`, revokeObjectURL: (url) => revoked.push(url) },
+    fetch: async (url, options) => {
+      calls.push([url, options]);
+      return jsonResponse({ palette_metrics: { total_colors: 5 }, pixel_art_report: { score: 90 } });
+    },
   });
-  session.flushEffects(); session.render();
-  assert.equal(session.value.metrics.heads_tall, 4);
+  const first = new File(['sprite'], 'mage.png', { type: 'image/png' });
+  session.flushEffects();
+  const input = { files: [first], value: 'mage.png' };
+  session.value.handleReferenceChange({ target: input });
+  session.render(); session.flushEffects(); session.render();
+  assert.equal(input.value, '');
+  assert.equal(session.value.reference.file, first);
+  await session.value.handleLocalMeasure(); session.render();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/api/analyze-colors');
+  assert.equal(calls[0][1].body.get('file').name, 'mage.png');
+  assert.equal(session.value.palette.total_colors, 5);
+  assert.equal(session.value.pixelReport.score, 90);
+  assert.equal(session.value.localAction, null);
+  const second = new File(['sprite2'], 'knight.png', { type: 'image/png' });
+  session.value.handleReferenceChange({ target: { files: [second], value: 'knight.png' } });
+  session.render(); session.flushEffects(); session.render();
+  assert.equal(session.value.reference.file, second);
+  assert.equal(session.value.palette, null);
+  assert.equal(session.value.pixelReport, null);
+  assert.equal(session.value.colorError, '');
+  assert.deepEqual(revoked, ['blob:mage.png']);
+  session.unmount();
+  assert.deepEqual(revoked, ['blob:mage.png', 'blob:knight.png']);
 });

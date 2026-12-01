@@ -64,12 +64,6 @@
   color: #c084fc;
 }
 
-.atelier-analysis-subtext {
-  font-size: 0.78rem;
-  color: #a39bc2;
-  margin: 0;
-}
-
 .atelier-analysis-header-actions {
   display: flex;
   align-items: center;

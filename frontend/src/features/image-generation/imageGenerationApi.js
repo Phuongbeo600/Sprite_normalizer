@@ -70,9 +70,13 @@ async function requestJson(url, init, { timeoutMs, signal } = {}) {
 
 /** Đọc cấu hình Backend, không gọi nhà cung cấp AI. */
 export function requestImageGenerationStatus(projectId, options = {}) {
-  const query = projectId ? `?project_id=${projectId}` : '';
-  return requestJson(`/api/image-gen/status${query}`, { headers: getAuthHeaders() },
-    { timeoutMs: STATUS_TIMEOUT_MS, ...options });
+  const { source, ...requestOptions } = options;
+  const query = new URLSearchParams();
+  if (projectId) query.set('project_id', projectId);
+  if (source) query.set('source', source);
+  const suffix = query.size ? `?${query}` : '';
+  return requestJson(`/api/image-gen/status${suffix}`, { headers: getAuthHeaders() },
+    { timeoutMs: STATUS_TIMEOUT_MS, ...requestOptions });
 }
 
 /** Gửi đúng payload tạo ảnh; không tự thử lại để tránh phát sinh yêu cầu tính phí trùng. */
@@ -124,7 +128,6 @@ export function requestTranslatePrompt({ text, sourceLang, targetLang }, options
  */
 export async function streamEnhancePromptApi({
   prompt,
-  stylePreset = null,
   autoStart = true,
   signal = null,
   onStatus,
@@ -136,7 +139,7 @@ export async function streamEnhancePromptApi({
     const response = await fetch('/api/image-gen/enhance-prompt/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      body: JSON.stringify({ prompt, style_preset: stylePreset, auto_start: autoStart }),
+      body: JSON.stringify({ prompt, auto_start: autoStart }),
       signal,
     });
 

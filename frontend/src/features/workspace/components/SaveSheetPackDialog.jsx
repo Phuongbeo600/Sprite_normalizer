@@ -6,7 +6,8 @@
 import { FolderPlus, X, Check, AlertCircle, LoaderCircle } from 'lucide-react';
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
-// Không có phụ thuộc nội bộ.
+// validateUniqueName: Chuẩn hóa Unicode NFC, khoảng trắng và kiểm tra trùng tên bộ ảnh Sheet
+import { validateUniqueName } from '../../../shared/validation/nameValidation';
 
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH
 // Kế thừa giao diện Workspace hiện có.
@@ -20,6 +21,7 @@ export default function SaveSheetPackDialog({
   setShowSavePackModal,
   packFolderName,
   setPackFolderName,
+  existingSheetPacks = [],
   source,
   sheet,
   fps,
@@ -30,6 +32,12 @@ export default function SaveSheetPackDialog({
   savingPack,
   handleConfirmSavePack
 }) {
+  const nameCheck = validateUniqueName({
+    value: packFolderName,
+    existingItems: existingSheetPacks,
+    label: 'Tên bộ ảnh Sheet',
+    maxLength: 150,
+  });
   return (
     <div
       style={{
@@ -73,7 +81,7 @@ export default function SaveSheetPackDialog({
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <FolderPlus size={18} color="#c084fc" />
             <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: '#f3e8ff' }}>
-              Lưu bộ Frame vào Thư mục Kho
+              Lưu bộ Frame vào Kho Ảnh Sheet
             </h3>
           </div>
           <button
@@ -106,7 +114,7 @@ export default function SaveSheetPackDialog({
                 marginBottom: '6px'
               }}
             >
-              Tên Thư mục / Bộ hoạt họa nhân vật:
+              Tên Bộ Ảnh Sheet / Thư mục:
             </label>
             <input
               type="text"
@@ -128,6 +136,26 @@ export default function SaveSheetPackDialog({
             />
           </div>
 
+          {nameCheck.error && (
+            <div
+              style={{
+                padding: '9px 12px',
+                borderRadius: '8px',
+                fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                color: '#fca5a5'
+              }}
+              role="alert"
+            >
+              <AlertCircle size={15} />
+              <span>{nameCheck.error}</span>
+            </div>
+          )}
+
           {/* Tóm tắt nội dung gói lưu */}
           <div
             style={{
@@ -143,7 +171,7 @@ export default function SaveSheetPackDialog({
             }}
           >
             <div style={{ fontWeight: 600, color: '#e2e8f0', marginBottom: '2px' }}>
-              📦 Nội dung gói tài nguyên sẽ lưu:
+              📦 Chỉ lưu từng frame cắt rời vào Kho Ảnh Sheet (không lưu sheet tổng):
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
               <div>• <strong>Sheet gốc:</strong> {source?.dimensions?.width || 0}×{source?.dimensions?.height || 0}px</div>
@@ -200,8 +228,8 @@ export default function SaveSheetPackDialog({
           <button
             type="button"
             className="atelier-btn-primary-action"
-            onClick={handleConfirmSavePack}
-            disabled={savingPack || !packFolderName.trim()}
+            onClick={() => handleConfirmSavePack(nameCheck.cleanName)}
+            disabled={savingPack || Boolean(nameCheck.error)}
             style={{
               padding: '7px 18px',
               margin: 0,
@@ -219,7 +247,7 @@ export default function SaveSheetPackDialog({
             ) : (
               <>
                 <Check size={14} />
-                <span>Xác nhận Lưu vào Kho</span>
+                <span>Lưu vào Kho Ảnh Sheet</span>
               </>
             )}
           </button>

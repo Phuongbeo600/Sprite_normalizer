@@ -134,10 +134,8 @@ class BaseImageGenProvider(ABC):
         self,
         api_key: str,
         prompt: str,
-        negative_prompt: Optional[str] = None,
         aspect_ratio: str = "1:1",
         number_of_images: int = 1,
-        base_url: Optional[str] = None,
         model: Optional[str] = None,
         image: Optional[str] = None,
         reference_image_2: Optional[str] = None
@@ -147,10 +145,8 @@ class BaseImageGenProvider(ABC):
 
         @param {str} api_key Khóa API của nhà cung cấp.
         @param {str} prompt Lời nhắc mô tả ảnh cần tạo.
-        @param {Optional[str]} negative_prompt Lời nhắc các chi tiết cần tránh/cấm.
         @param {str} aspect_ratio Tỉ lệ khung hình ('1:1', '3:4', '4:3', '16:9', '9:16').
         @param {int} number_of_images Số lượng ảnh cần tạo.
-        @param {Optional[str]} base_url Địa chỉ máy chủ tùy biến nếu có.
         @param {Optional[str]} model Mô hình tạo ảnh cụ thể.
         @param {Optional[str]} image Chuỗi Base64 ảnh mẫu tham chiếu số 1 nếu có.
         @param {Optional[str]} reference_image_2 Chuỗi Base64 ảnh tham chiếu số 2 cố định (Layout & Pose) nếu có.

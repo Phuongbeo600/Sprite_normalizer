@@ -7,13 +7,11 @@ export const AI_MODES = [
     value: 'online',
     title: 'Mặc định',
     label: 'Online API',
-    description: 'Dịch Anh ↔ Việt, gợi ý prompt và Chatbot RAG qua Groq & Cloudflare Workers AI.',
   },
   {
     value: 'local',
     title: 'Nhà phát triển',
     label: 'AI Local',
-    description: 'Dùng các model trên máy và công cụ quản lý AI Local hiện tại.',
   },
 ];
 

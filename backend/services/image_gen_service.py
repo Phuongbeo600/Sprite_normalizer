@@ -60,8 +60,7 @@ class ImageGenService:
         cls,
         project_id: Optional[int] = None,
         api_key: Optional[str] = None,
-        provider: Optional[str] = None,
-        base_url: Optional[str] = None
+        provider: Optional[str] = None
     ) -> Tuple[Optional[str], str, Optional[str]]:
         """
         Xác định thông tin xác thực hiệu lực (API Key, Provider, Base URL) qua AiCredentialsService.
@@ -72,35 +71,34 @@ class ImageGenService:
             project_id=project_id,
             api_key=api_key,
             provider=provider,
-            base_url=base_url,
             scope="image_gen",
         )
 
     @classmethod
-    def get_status(cls, project_id: Optional[int] = None) -> Dict[str, Any]:
+    def get_status(cls, project_id: Optional[int] = None, source: Optional[str] = None) -> Dict[str, Any]:
         """
         Kiểm tra trạng thái sẵn sàng của cấu hình sinh ảnh (Không tiêu tốn token nào).
 
         @param {Optional[int]} project_id Mã dự án (nếu có).
         @returns {Dict[str, Any]} Thông tin nhà cung cấp và trạng thái có sẵn key hay chưa.
         """
-        config = AiCredentialsService.resolve_image_configuration(project_id=project_id)
+        config = AiCredentialsService.resolve_image_configuration(project_id=project_id, source=source)
         key, provider, base_url = config["api_key"], config["provider"], config["base_url"]
         has_key = bool(key and key.strip())
         masked_key = SettingsService.mask_api_key(key) if has_key and config["config_source"] == "project" else ""
-        ai_enabled = AiCredentialsService.is_ai_enabled(project_id, scope="image_gen")
-        active_model = config["model"] or getattr(ImageGenProviderFactory.get_provider(provider), "DEFAULT_MODEL", None)
+        active_model = config["model"]
 
         return {
             "status": "success",
             "provider": provider,
             "has_key": has_key,
             "masked_key": masked_key,
-            "ready": config.get("ready", has_key) and ai_enabled,
-            "ai_enabled": ai_enabled,
+            "ready": config.get("ready", has_key),
             "base_url": base_url if provider == "openai" else None,
             "model": active_model,
             "config_source": config["config_source"],
+            "image_gen_source": config["image_gen_source"],
+            "configuration_error": config.get("configuration_error"),
         }
 
     @classmethod
@@ -112,22 +110,14 @@ class ImageGenService:
         @param {ImageGenRequest} request Yêu cầu chứa prompt, tỉ lệ, số lượng ảnh và mã dự án.
         @returns {ImageGenResponse} Danh sách các ảnh đã được tạo kèm metadata.
         """
-        # 1. Kiểm tra công tắc AI của dự án
-        if request.project_id and not AiCredentialsService.is_ai_enabled(request.project_id, scope="image_gen"):
-            raise ValueError(
-                "Tính năng AI hiện đang bị tắt trong 'Cài đặt dự án'. "
-                "Vui lòng bật lại công tắc AI trước khi thực hiện tạo ảnh!"
-            )
-
-        # 2. Trích xuất thông tin xác thực hiệu lực
+        # 1. Trích xuất thông tin xác thực hiệu lực
         config = AiCredentialsService.resolve_image_configuration(
             project_id=request.project_id,
             api_key=request.api_key,
             provider=request.provider,
-            base_url=request.base_url,
             model=request.model,
         )
-        key, provider, base_url = config["api_key"], config["provider"], config["base_url"]
+        key, provider = config["api_key"], config["provider"]
 
         if not key or not key.strip():
             provider_name = {"gemini": "Google Gemini", "cloudflare": "Cloudflare Workers AI"}.get(provider, "OpenAI")
@@ -135,6 +125,9 @@ class ImageGenService:
                 f"Chưa cấu hình API Key cho {provider_name}! "
                 f"Vui lòng vào tab 'Cài đặt dự án' hoặc 'Cài đặt hệ thống' để lưu khóa API trước khi tạo ảnh."
             )
+
+        if not config["ready"]:
+            raise ValueError(config["configuration_error"])
 
         # 3. Xây dựng final prompt qua pipeline template động (không ghép chuỗi trực tiếp trong service)
         full_prompt = build_prompt_from_request(request, **({"translation_configuration": translation_configuration} if translation_configuration else {}))
@@ -150,16 +143,13 @@ class ImageGenService:
         selected_model = config["model"]
 
         # 5. Ủy quyền cho Provider chuyên trách thông qua Factory (Áp dụng Strategy Pattern)
-        clean_neg_prompt = request.negative_prompt.strip() if request.negative_prompt else None
         provider_instance = ImageGenProviderFactory.get_provider(provider)
 
         provider_kwargs: Dict[str, Any] = {
             "api_key": key.strip(),
             "prompt": full_prompt,
-            "negative_prompt": clean_neg_prompt,
             "aspect_ratio": request.aspect_ratio,
             "number_of_images": request.number_of_images,
-            "base_url": base_url,
             "model": selected_model,
             "image": clean_image_b64,
         }

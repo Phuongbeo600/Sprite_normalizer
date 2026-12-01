@@ -1,8 +1,8 @@
 """
 Module: backend.repositories.serializers
 Mục đích: Cung cấp các tiện ích chuyển đổi và tuần tự hóa dữ liệu JSON, kiểu dữ liệu an toàn cho tầng Repository.
-Ai gọi nó: Các Repository truy xuất CSDL MySQL (`character_preset_repository`, `sprite_repository`, `testbed_repository`).
-Tại sao tồn tại: Loại bỏ Code Smell lặp mã (Duplicated Code) khi serialize/deserialize các cột JSON (metrics_data, profile_data, frame_actions_data, processing_metadata) giữa Python và CSDL.
+Ai gọi nó: Các Repository truy xuất CSDL MySQL (`sprite_repository`, `testbed_repository`).
+Tại sao tồn tại: Loại bỏ Code Smell lặp mã (Duplicated Code) khi serialize/deserialize các cột JSON (processing_metadata) giữa Python và CSDL.
 """
 
 # ========================================================
@@ -11,7 +11,7 @@ Tại sao tồn tại: Loại bỏ Code Smell lặp mã (Duplicated Code) khi se
 # json: Chuyển đổi qua lại giữa chuỗi JSON và kiểu dữ liệu Python
 import json
 # typing: Định nghĩa các kiểu dữ liệu từ điển, danh sách, tùy chọn, tổng quát
-from typing import Any, Optional, Dict, List
+from typing import Any, Optional
 
 # ========================================================
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
@@ -77,25 +77,3 @@ def safe_json_dumps(
         return json.dumps(value, ensure_ascii=ensure_ascii)
     except Exception:
         return str(value)
-
-
-def deserialize_preset_record(
-    record: Dict[str, Any],
-    json_keys: Optional[List[str]] = None
-) -> Dict[str, Any]:
-    """
-    Tự động giải mã danh sách các cột JSON trong bản ghi preset nhân vật sang kiểu Python thuần.
-
-    @param {Dict[str, Any]} record Bản ghi lấy từ CSDL MySQL mappings().
-    @param {Optional[List[str]]} json_keys Danh sách tên các cột chứa dữ liệu JSON cần giải mã.
-    @returns {Dict[str, Any]} Bản ghi với các cột chỉ định đã được giải mã JSON an toàn.
-    """
-    if not record:
-        return record
-
-    data = dict(record)
-    target_keys = json_keys or ["metrics_data", "profile_data", "frame_actions_data"]
-    for key in target_keys:
-        if key in data:
-            data[key] = safe_json_loads(data[key])
-    return data

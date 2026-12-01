@@ -5,10 +5,19 @@
 // Không dùng thư viện bên ngoài.
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
-// Không có phụ thuộc nội bộ.
+import { getAuthHeaders } from '../../shared/api/authHeaders.js';
 
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH
 // Các tham số được truyền từ phòng thử nghiệm.
+
+/** Gắn header JWT hiện tại vào options fetch nếu người dùng đã đăng nhập. */
+function withAuthOptions(options = {}) {
+  const auth = getAuthHeaders();
+  if (!Object.keys(auth).length) {
+    return Object.keys(options).length ? options : undefined;
+  }
+  return { ...options, headers: { ...(options.headers || {}), ...auth } };
+}
 
 /**
  * Gửi dữ liệu JSON và giữ nguyên phản hồi để bên gọi xử lý lỗi theo từng thao tác.
@@ -18,7 +27,11 @@
  * @returns {Promise<Response>} Phản hồi HTTP chưa phân tích.
  */
 function sendJson(url, method, payload) {
-  return fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+  return fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(payload),
+  });
 }
 
 /**
@@ -27,7 +40,8 @@ function sendJson(url, method, payload) {
  * @returns {Promise<Response>} Phản hồi HTTP chưa phân tích.
  */
 export function loadTestbedMap(projectId) {
-  return fetch(`/api/testbed/map?project_id=${projectId}`);
+  const options = withAuthOptions();
+  return options ? fetch(`/api/testbed/map?project_id=${projectId}`, options) : fetch(`/api/testbed/map?project_id=${projectId}`);
 }
 
 /**
@@ -36,7 +50,8 @@ export function loadTestbedMap(projectId) {
  * @returns {Promise<Response>} Phản hồi HTTP chưa phân tích.
  */
 export function loadTestbedCharacters(projectId) {
-  return fetch(`/api/testbed/characters?project_id=${projectId}`);
+  const options = withAuthOptions();
+  return options ? fetch(`/api/testbed/characters?project_id=${projectId}`, options) : fetch(`/api/testbed/characters?project_id=${projectId}`);
 }
 
 /**
@@ -93,7 +108,7 @@ export function updateTestbedSlot(characterId, payload) {
  * @returns {Promise<Response>} Phản hồi HTTP chưa phân tích.
  */
 export function deleteTestbedMap(projectId) {
-  return fetch(`/api/testbed/map?project_id=${projectId}`, {method: 'DELETE'});
+  return fetch(`/api/testbed/map?project_id=${projectId}`, withAuthOptions({ method: 'DELETE' }));
 }
 
 /**
@@ -103,7 +118,7 @@ export function deleteTestbedMap(projectId) {
  * @returns {Promise<Response>} Phản hồi HTTP chưa phân tích.
  */
 export function deleteTestbedCharacter(characterId, projectId) {
-  return fetch(`/api/testbed/characters/${characterId}?project_id=${projectId}`, {method: 'DELETE'});
+  return fetch(`/api/testbed/characters/${characterId}?project_id=${projectId}`, withAuthOptions({ method: 'DELETE' }));
 }
 
 /**

@@ -24,11 +24,36 @@ from sqlalchemy.orm import Session
 
 class TestbedFrameRepository:
     """
+
     Kho lưu trữ dữ liệu Khung hình Ô ảnh rời Testbed (Testbed Frame Repository).
     Chuyên trách quản lý toàn bộ các thao tác CSDL MySQL đối với bảng 'testbed_character_frames':
     - Lấy danh sách toàn bộ các ô ảnh rời của một nhân vật trong 15 ô.
     - Lưu hoặc cập nhật ảnh từng ô (sử dụng ON DUPLICATE KEY UPDATE).
     """
+
+    def replace_character_slots(self, db: Session, character_id: int, project_id: int, slots: Dict[str, bytes]) -> None:
+        """Thay toàn bộ ô ảnh trong giao dịch do bên gọi quản lý.
+
+        @param db: Phiên giao dịch đang lưu nhân vật
+        @param character_id: Mã nhân vật đã kiểm tra quyền dự án
+        @param project_id: Mã dự án sở hữu
+        @param slots: Bộ ô ảnh đã giải mã và kiểm tra hợp lệ
+        @returns: Không trả dữ liệu, không tự commit
+        """
+        db.execute(text('DELETE FROM testbed_character_frames WHERE character_id = :character_id AND project_id = :project_id'), {
+            'character_id': character_id, 'project_id': project_id
+        })
+        if slots:
+            db.execute(text('''
+                INSERT INTO testbed_character_frames
+                    (character_id, project_id, slot_key, frame_image_data, direction, frame_index, duration_ms)
+                VALUES (:character_id, :project_id, :slot_key, :frame_image_data, :direction, :frame_index, :duration_ms)
+            '''), [{
+                'character_id': character_id, 'project_id': project_id,
+                'slot_key': key, 'frame_image_data': image,
+                'direction': key.rsplit('_', 1)[0], 'frame_index': int(key.rsplit('_', 1)[1]),
+                'duration_ms': 125
+            } for key, image in slots.items()])
 
     def get_character_slots(self, db: Session, character_id: int) -> List[Dict[str, Any]]:
         """

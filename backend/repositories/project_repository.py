@@ -14,8 +14,9 @@ from typing import List, Optional, Dict, Any, Tuple
 # ========================================================
 # 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 # ========================================================
-# sqlalchemy: Thực thi truy vấn SQL và quản lý phiên Session
+# sqlalchemy: Thực thi truy vấn SQL, bắt lỗi toàn vẹn và quản lý phiên Session
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 # ========================================================
@@ -23,6 +24,8 @@ from sqlalchemy.orm import Session
 # ========================================================
 # BaseRepository: Lớp cơ sở trừu tượng
 from .base import BaseRepository
+# naming: Khóa so sánh chuẩn hóa tên và ngoại lệ trùng tên
+from backend.core.naming import DuplicateNameError, name_comparison_key
 # secret_storage: Mã hóa/giải mã API Key cục bộ bằng Windows DPAPI (tương thích ngược plaintext)
 from backend.secret_storage import protect_secret, unprotect_secret
 # ensure_project_columns: Tự động bổ sung cột cấu hình API nếu bảng projects bị thiếu
@@ -65,11 +68,9 @@ def _format_api_config_record(data: Dict[str, Any], project_id: int) -> Dict[str
         "gemini_masked_key": _mask_key(gemini_key),
         "openai_has_key": bool(openai_key),
         "openai_masked_key": _mask_key(openai_key),
-        "openai_base_url": data.get("openai_base_url") or "https://api.openai.com/v1",
-        "ai_enabled": bool(data.get("ai_enabled") if data.get("ai_enabled") is not None else True),
-        "vision_model": data.get("vision_model") or "",
-        "image_gen_model": data.get("image_gen_model") or "",
-        "chat_model": data.get("chat_model") or "",
+        "image_gen_source": data.get("image_gen_source"),
+        "gemini_image_gen_model": data.get("gemini_image_gen_model") or "",
+        "openai_image_gen_model": data.get("openai_image_gen_model") or "",
         # Trả về key thực tế cho tầng backend gọi AI
         "_gemini_raw_key": gemini_key,
         "_openai_raw_key": openai_key,
@@ -84,6 +85,20 @@ def _cleanup_dependent_project_data(db: Session, project_id: int) -> None:
     @param {Session} db Phiên làm việc cơ sở dữ liệu.
     @param {int} project_id ID dự án cần dọn dẹp.
     """
+    # 0. Xóa liên kết ảnh và các phiên làm việc AI của dự án trước khi xóa kho sprite
+    try:
+        db.execute(text("""
+            DELETE FROM project_ai_session_sprites
+            WHERE session_id IN (SELECT id FROM project_ai_sessions WHERE project_id = :id)
+        """), {"id": project_id})
+    except Exception:
+        pass
+
+    try:
+        db.execute(text("DELETE FROM project_ai_sessions WHERE project_id = :id"), {"id": project_id})
+    except Exception:
+        pass
+
     # 1. Xóa các frame cắt rời trong sprite_frames
     try:
         db.execute(text("""
@@ -98,6 +113,17 @@ def _cleanup_dependent_project_data(db: Session, project_id: int) -> None:
         db.execute(text("DELETE FROM project_sprites WHERE project_id = :id"), {"id": project_id})
     except Exception:
         pass
+
+    # 2b. Xóa dữ liệu 2 kho Workspace độc lập (ảnh đơn & sheet + frame)
+    for stmt in (
+        "DELETE FROM workspace_sheet_frames WHERE pack_id IN (SELECT id FROM workspace_sheet_packs WHERE project_id = :id)",
+        "DELETE FROM workspace_sheet_packs WHERE project_id = :id",
+        "DELETE FROM workspace_single_sprites WHERE project_id = :id",
+    ):
+        try:
+            db.execute(text(stmt), {"id": project_id})
+        except Exception:
+            pass
 
     # 3. Xóa các ô frame nhân vật trong testbed_character_frames
     try:
@@ -120,11 +146,6 @@ def _cleanup_dependent_project_data(db: Session, project_id: int) -> None:
     except Exception:
         pass
 
-    # 6. Xóa các bản lưu phân tích & prompt trong project_character_presets
-    try:
-        db.execute(text("DELETE FROM project_character_presets WHERE project_id = :id"), {"id": project_id})
-    except Exception:
-        pass
 
 
 def _build_api_config_update(
@@ -132,11 +153,9 @@ def _build_api_config_update(
     api_provider: str = "gemini",
     gemini_api_key: Optional[str] = None,
     openai_api_key: Optional[str] = None,
-    openai_base_url: Optional[str] = None,
-    ai_enabled: Optional[bool] = None,
-    vision_model: Optional[str] = None,
-    image_gen_model: Optional[str] = None,
-    chat_model: Optional[str] = None,
+    image_gen_source: Optional[str] = None,
+    gemini_image_gen_model: Optional[str] = None,
+    openai_image_gen_model: Optional[str] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """
     Xây dựng câu truy vấn UPDATE động và tham số cho cấu hình API của dự án.
@@ -149,33 +168,29 @@ def _build_api_config_update(
         "api_provider": api_provider or "gemini",
     }
 
-    if gemini_api_key is not None:
+    if gemini_api_key and gemini_api_key.strip():
         updates.append("gemini_api_key = :gemini_api_key")
-        params["gemini_api_key"] = protect_secret(gemini_api_key)
+        clean_gemini = gemini_api_key.strip()
+        params["gemini_api_key"] = protect_secret(clean_gemini)
 
-    if openai_api_key is not None:
+    if openai_api_key and openai_api_key.strip():
         updates.append("openai_api_key = :openai_api_key")
-        params["openai_api_key"] = protect_secret(openai_api_key)
+        clean_openai = openai_api_key.strip()
+        params["openai_api_key"] = protect_secret(clean_openai)
 
-    if openai_base_url is not None:
-        updates.append("openai_base_url = :openai_base_url")
-        params["openai_base_url"] = openai_base_url.strip() or "https://api.openai.com/v1"
 
-    if ai_enabled is not None:
-        updates.append("ai_enabled = :ai_enabled")
-        params["ai_enabled"] = bool(ai_enabled)
+    if image_gen_source is not None:
+        if image_gen_source not in {"system", "gemini", "openai"}:
+            raise ValueError("Nguồn tạo ảnh không được hỗ trợ.")
+        updates.append("image_gen_source = :image_gen_source")
+        params["image_gen_source"] = image_gen_source
 
-    if vision_model is not None:
-        updates.append("vision_model = :vision_model")
-        params["vision_model"] = vision_model.strip() if vision_model.strip() else None
+    for column, value in (("gemini_image_gen_model", gemini_image_gen_model),
+                          ("openai_image_gen_model", openai_image_gen_model)):
+        if value is not None:
+            updates.append(f"{column} = :{column}")
+            params[column] = value.strip() or None
 
-    if image_gen_model is not None:
-        updates.append("image_gen_model = :image_gen_model")
-        params["image_gen_model"] = image_gen_model.strip() if image_gen_model.strip() else None
-
-    if chat_model is not None:
-        updates.append("chat_model = :chat_model")
-        params["chat_model"] = chat_model.strip() if chat_model.strip() else None
 
     query_str = f"UPDATE projects SET {', '.join(updates)} WHERE id = :id"
     return query_str, params
@@ -224,9 +239,38 @@ class ProjectRepository(BaseRepository):
         ).mappings().first()
         return dict(row) if row else None
 
+    def exists_by_normalized_name(
+        self,
+        db: Session,
+        owner_scope_id: int,
+        normalized_name: str,
+        exclude_id: Optional[int] = None,
+    ) -> bool:
+        """Kiểm tra tên chuẩn hóa đã tồn tại trong phạm vi chủ sở hữu dự án hay chưa."""
+        params: Dict[str, Any] = {
+            "owner_scope_id": owner_scope_id,
+            "normalized_name": normalized_name,
+        }
+        exclude_clause = ""
+        if exclude_id is not None:
+            exclude_clause = " AND id != :exclude_id"
+            params["exclude_id"] = exclude_id
+        sql = text(
+            "SELECT 1 FROM projects "
+            "WHERE owner_scope_id = :owner_scope_id AND normalized_name = :normalized_name"
+            f"{exclude_clause} LIMIT 1"
+        )
+        try:
+            return db.execute(sql, params).first() is not None
+        except Exception:
+            db.rollback()
+            ensure_project_columns(db)
+            db.commit()
+            return db.execute(sql, params).first() is not None
+
     def create(self, db: Session, **kwargs) -> Dict[str, Any]:
         """
-        Thêm một dự án mới vào bảng projects có gắn kèm user_id sở hữu.
+        Thêm một dự án mới vào bảng projects có gắn kèm user_id sở hữu và normalized_name chống trùng.
 
         @param {Session} db Phiên làm việc cơ sở dữ liệu.
         @param {str} kwargs['name'] Tên của dự án mới.
@@ -235,36 +279,79 @@ class ProjectRepository(BaseRepository):
         """
         name = kwargs.get("name", "").strip()
         user_id = kwargs.get("user_id")
+        owner_scope_id = int(user_id) if user_id else 0
+        normalized_name = kwargs.get("normalized_name") or name_comparison_key(name)
 
-        if user_id:
-            result = db.execute(
-                text("INSERT INTO projects (name, user_id) VALUES (:name, :user_id)"),
-                {"name": name, "user_id": user_id}
-            )
-        else:
-            result = db.execute(
-                text("INSERT INTO projects (name) VALUES (:name)"),
-                {"name": name}
-            )
-        db.commit()
+        columns = (
+            "name, normalized_name, owner_scope_id, image_gen_source, "
+            "gemini_image_gen_model, openai_image_gen_model"
+            + (", user_id" if user_id else "")
+        )
+        values = (
+            ":name, :normalized_name, :owner_scope_id, 'system', "
+            ":gemini_model, :openai_model"
+            + (", :user_id" if user_id else "")
+        )
+        params = {
+            "name": name,
+            "normalized_name": normalized_name,
+            "owner_scope_id": owner_scope_id,
+            "user_id": user_id,
+            "gemini_model": "gemini-nano-banana-2.1",
+            "openai_model": "gpt-image-2.6-sunburst",
+        }
+        insert_sql = text(f"INSERT INTO projects ({columns}) VALUES ({values})")
+        try:
+            result = db.execute(insert_sql, params)
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise DuplicateNameError(f"Tên dự án '{name}' đã tồn tại.") from exc
+        except Exception:
+            db.rollback()
+            ensure_project_columns(db)
+            db.commit()
+            try:
+                result = db.execute(insert_sql, params)
+                db.commit()
+            except IntegrityError as exc:
+                db.rollback()
+                raise DuplicateNameError(f"Tên dự án '{name}' đã tồn tại.") from exc
         new_id = int(result.lastrowid)
         return {"id": new_id, "name": name, "user_id": user_id}
 
-    def update(self, db: Session, entity_id: int, name: str) -> bool:
+    def update(self, db: Session, entity_id: int, name: str, normalized_name: Optional[str] = None) -> bool:
         """
-        Cập nhật tên của một dự án theo ID.
+        Cập nhật tên và `normalized_name` của một dự án theo ID.
 
         @param {Session} db Phiên làm việc cơ sở dữ liệu.
         @param {int} entity_id ID dự án.
         @param {str} name Tên mới của dự án.
+        @param {Optional[str]} normalized_name Khóa chuẩn hóa chống trùng tên.
         @returns {bool} True nếu cập nhật thành công, False nếu không tìm thấy ID.
         """
-        result = db.execute(
-            text("UPDATE projects SET name = :name WHERE id = :id"),
-            {"id": entity_id, "name": name.strip()}
-        )
-        db.commit()
-        return result.rowcount > 0
+        clean_name = name.strip()
+        norm_key = normalized_name or name_comparison_key(clean_name)
+        sql = text("UPDATE projects SET name = :name, normalized_name = :normalized_name WHERE id = :id")
+        params = {"id": entity_id, "name": clean_name, "normalized_name": norm_key}
+        try:
+            result = db.execute(sql, params)
+            db.commit()
+            return result.rowcount > 0
+        except IntegrityError as exc:
+            db.rollback()
+            raise DuplicateNameError(f"Tên dự án '{clean_name}' đã tồn tại.") from exc
+        except Exception:
+            db.rollback()
+            ensure_project_columns(db)
+            db.commit()
+            try:
+                result = db.execute(sql, params)
+                db.commit()
+                return result.rowcount > 0
+            except IntegrityError as exc:
+                db.rollback()
+                raise DuplicateNameError(f"Tên dự án '{clean_name}' đã tồn tại.") from exc
 
     def delete(self, db: Session, entity_id: int) -> bool:
         """
@@ -304,8 +391,8 @@ class ProjectRepository(BaseRepository):
         @returns {Optional[Dict[str, Any]]} Cấu hình API của dự án.
         """
         sql = text("""
-            SELECT id, name, api_provider, gemini_api_key, openai_api_key, openai_base_url, ai_enabled,
-                   vision_model, image_gen_model, chat_model
+            SELECT id, name, api_provider, gemini_api_key, openai_api_key,
+                   image_gen_source, gemini_image_gen_model, openai_image_gen_model
             FROM projects WHERE id = :id
         """)
         try:
@@ -329,25 +416,19 @@ class ProjectRepository(BaseRepository):
         api_provider: str = "gemini",
         gemini_api_key: Optional[str] = None,
         openai_api_key: Optional[str] = None,
-        openai_base_url: Optional[str] = None,
-        ai_enabled: Optional[bool] = None,
-        vision_model: Optional[str] = None,
-        image_gen_model: Optional[str] = None,
-        chat_model: Optional[str] = None
+        image_gen_source: Optional[str] = None,
+        gemini_image_gen_model: Optional[str] = None,
+        openai_image_gen_model: Optional[str] = None,
     ) -> bool:
         """
-        Cập nhật cấu hình API Key, trạng thái AI và mô hình được chọn cho dự án trong MySQL.
+        Cập nhật cấu hình API Key và mô hình được chọn cho dự án trong MySQL.
 
         @param {Session} db Phiên làm việc cơ sở dữ liệu.
         @param {int} project_id ID dự án.
         @param {str} api_provider Nhà cung cấp ('gemini' | 'openai').
         @param {Optional[str]} gemini_api_key Khóa Google Gemini mới nếu có.
         @param {Optional[str]} openai_api_key Khóa OpenAI mới nếu có.
-        @param {Optional[str]} openai_base_url Địa chỉ proxy nếu có.
-        @param {Optional[bool]} ai_enabled Trạng thái bật/tắt toàn bộ AI trong dự án.
-        @param {Optional[str]} vision_model Mô hình phân tích ảnh được chọn.
-        @param {Optional[str]} image_gen_model Mô hình tạo ảnh được chọn.
-        @param {Optional[str]} chat_model Mô hình chatbot được chọn.
+        @param {Optional[str]} image_gen_source Nguồn tạo ảnh hệ thống hoặc nhà cung cấp riêng.
         @returns {bool} True nếu cập nhật thành công.
         """
         query_str, params = _build_api_config_update(
@@ -355,11 +436,9 @@ class ProjectRepository(BaseRepository):
             api_provider=api_provider,
             gemini_api_key=gemini_api_key,
             openai_api_key=openai_api_key,
-            openai_base_url=openai_base_url,
-            ai_enabled=ai_enabled,
-            vision_model=vision_model,
-            image_gen_model=image_gen_model,
-            chat_model=chat_model,
+            image_gen_source=image_gen_source,
+            gemini_image_gen_model=gemini_image_gen_model,
+            openai_image_gen_model=openai_image_gen_model,
         )
 
         try:

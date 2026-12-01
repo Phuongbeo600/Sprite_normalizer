@@ -116,7 +116,7 @@ class TestLocalPromptEnhancerService(unittest.TestCase):
         mock_post.return_value = fake_resp
 
         gen = LocalPromptEnhancerService.stream_enhance_prompt(
-            "Hiệp sĩ mặc giáp bạc", style_preset="16-bit SNES", auto_start=False
+            "Hiệp sĩ mặc giáp bạc", auto_start=False
         )
         chunks = list(gen)
         self.assertEqual(
@@ -203,7 +203,7 @@ class TestLocalPromptEnhancerApi(unittest.TestCase):
             body = "".join(resp.iter_text())
 
         mock_start.assert_not_called()
-        self.assertTrue(mock_stream.call_args.args[2])
+        self.assertTrue(mock_stream.call_args.args[1])
         self.assertIn('"status": "loading_model"', body)
         self.assertIn('"status": "streaming"', body)
         self.assertIn('"text": "Dark "', body)

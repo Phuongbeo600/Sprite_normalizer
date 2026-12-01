@@ -2,7 +2,7 @@
 import React from 'react';
 
 // 2. THƯ VIỆN BÊN NGOÀI (Biểu tượng thao tác)
-import { Gamepad2, Eye, Trash2, RefreshCw, Clock, Download, LayoutGrid, List, Wrench, Maximize2 } from "lucide-react";
+import { Eye, Trash2, RefreshCw, Clock, Download, LayoutGrid, List, Maximize2 } from "lucide-react";
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Định dạng và tài nguyên dùng chung)
 import { PixelCrystal } from "../../shared/ui/PixelArtIcons";
@@ -13,7 +13,7 @@ import ProtectedAssetImage from './ProtectedAssetImage';
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH (Kế thừa từ trang kho tài nguyên)
 
 /** Hiển thị một danh mục; trạng thái và thao tác do phiên kho tài nguyên sở hữu. */
-export default function SpriteAssetList({ currentProject, handleDeleteSprite, handleDownloadSprite, handleOpenInGodot, handleOpenInWorkspace, loading, onSelectTab, setSelectedSprite, setViewMode, sprites, viewMode }) {
+export default function SpriteAssetList({ currentProject, handleDeleteSprite, handleDownloadSprite, loading, onSelectTab, setSelectedSprite, setViewMode, sprites, viewMode }) {
   return (
 <div>
           {/* Thanh phụ: Tiêu đề danh mục & Nút chuyển Lưới / Danh sách */}
@@ -21,9 +21,6 @@ export default function SpriteAssetList({ currentProject, handleDeleteSprite, ha
             <div>
               <span style={{ fontSize: '0.9rem', color: '#fff', fontWeight: 600 }}>
                 Lịch sử ảnh đã thêm &amp; chuẩn hóa gần đây
-              </span>
-              <span style={{ fontSize: '0.75rem', color: '#6e658a', marginLeft: '8px' }}>
-                (Tự động sắp xếp mới nhất lên đầu)
               </span>
             </div>
 
@@ -170,27 +167,6 @@ export default function SpriteAssetList({ currentProject, handleDeleteSprite, ha
 
                           <button
                             type="button"
-                            className="atelier-assets-btn-sub primary-link"
-                            onClick={() => handleOpenInWorkspace(s)}
-                            title="Nạp vào Workspace để sửa lại"
-                          >
-                            <Wrench size={12} />
-                            <span>Workspace</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="atelier-assets-btn-sub"
-                            onClick={() => handleOpenInGodot(s)}
-                            title="Đưa nhân vật này vào phòng Thử nghiệm Godot"
-                            style={{ background: 'rgba(147, 51, 234, 0.18)', borderColor: 'rgba(192, 132, 252, 0.35)', color: '#c084fc' }}
-                          >
-                            <Gamepad2 size={12} />
-                            <span>Thử Godot</span>
-                          </button>
-
-                          <button
-                            type="button"
                             className="atelier-assets-btn-sub"
                             onClick={() => handleDownloadSprite(s, s.has_processed)}
                             title="Tải ảnh PNG về máy"
@@ -203,7 +179,7 @@ export default function SpriteAssetList({ currentProject, handleDeleteSprite, ha
                           type="button"
                           className="atelier-assets-btn-delete"
                           onClick={() => handleDeleteSprite(s.id, s.name)}
-                          title="Xóa ảnh khỏi MySQL"
+                          title="Xoá bản lưu: ảnh gốc, ảnh đã xử lý và các frame"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -306,24 +282,6 @@ export default function SpriteAssetList({ currentProject, handleDeleteSprite, ha
                         </button>
                         <button
                           type="button"
-                          className="atelier-assets-btn-sub primary-link"
-                          onClick={() => handleOpenInWorkspace(s)}
-                          style={{ padding: '4px 6px' }}
-                          title="Mở vào Workspace"
-                        >
-                          <Wrench size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          className="atelier-assets-btn-sub"
-                          onClick={() => handleOpenInGodot(s)}
-                          style={{ padding: '4px 6px', color: '#c084fc' }}
-                          title="Thử trong Godot Testbed"
-                        >
-                          <Gamepad2 size={12} />
-                        </button>
-                        <button
-                          type="button"
                           className="atelier-assets-btn-sub"
                           onClick={() => handleDownloadSprite(s, s.has_processed)}
                           style={{ padding: '4px 6px' }}
@@ -335,7 +293,7 @@ export default function SpriteAssetList({ currentProject, handleDeleteSprite, ha
                           type="button"
                           className="atelier-assets-btn-delete"
                           onClick={() => handleDeleteSprite(s.id, s.name)}
-                          title="Xóa ảnh"
+                          title="Xoá bản lưu: ảnh gốc, ảnh đã xử lý và các frame"
                         >
                           <Trash2 size={13} />
                         </button>

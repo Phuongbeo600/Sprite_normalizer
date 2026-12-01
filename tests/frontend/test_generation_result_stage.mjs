@@ -12,7 +12,7 @@ import { mountHook } from './helpers/hookHarness.mjs';
 const hook = 'frontend/src/features/image-generation/useImageGeneration.js';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const firstImage = { id: 'first', data_url: 'data:image/png;base64,aW1hZ2U=' };
-const props = { currentProject: { id: 9 }, incomingPrompt: 'pixel knight', incomingNegativePrompt: 'blur', incomingImage: firstImage.data_url };
+const props = { currentProject: { id: 9 }, incomingPrompt: 'pixel knight', incomingImage: firstImage.data_url };
 
 test('kết quả tự mở khi tạo thành công; sửa prompt và xem lại không mất nội dung hoặc ảnh', async () => {
   const session = mountHook(hook, 'useImageGeneration', props, {
@@ -26,7 +26,6 @@ test('kết quả tự mở khi tạo thành công; sửa prompt và xem lại k
     assert.equal(session.value.resultExpanded, true);
     session.value.setResultExpanded(false); session.render();
     assert.equal(session.value.prompt, 'pixel knight');
-    assert.equal(session.value.negativePrompt, 'blur');
     assert.equal(session.value.referenceImage, firstImage.data_url);
     assert.equal(session.value.generatedGallery[0].id, 'first');
     session.value.setResultExpanded(true); session.render();

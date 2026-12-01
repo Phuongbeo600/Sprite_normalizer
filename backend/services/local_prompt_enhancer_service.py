@@ -125,15 +125,9 @@ class LocalPromptEnhancerService:
         return status
 
     @classmethod
-    def _build_user_message(cls, prompt: str, style_preset: Optional[str] = None) -> str:
+    def _build_user_message(cls, prompt: str) -> str:
         """Đóng gói yêu cầu đầu vào cho Hunyuan PromptEnhancer theo đúng định dạng gọn nhẹ."""
         clean_prompt = prompt.strip()
-        if style_preset and style_preset.strip():
-            return (
-                f"Character concept: {clean_prompt}\n"
-                f"Style context (use only to guide outfit/material details, do not repeat technical tags): "
-                f"{style_preset.strip()}"
-            )
         return f"Character concept: {clean_prompt}"
 
     @staticmethod
@@ -259,7 +253,6 @@ class LocalPromptEnhancerService:
     def stream_enhance_prompt_online(
         cls,
         prompt: str,
-        style_preset: Optional[str] = None,
         *,
         configuration: Optional[Dict[str, Any]] = None,
     ) -> Generator[str, None, None]:
@@ -268,7 +261,6 @@ class LocalPromptEnhancerService:
         Chỉ gửi yêu cầu cải thiện ngoại hình/trang phục/phụ kiện, không gửi template tạo ảnh.
 
         @param {str} prompt Mô tả thô của người dùng.
-        @param {Optional[str]} style_preset Phong cách tham chiếu tùy chọn.
         @param {Optional[Dict[str, Any]]} configuration Cấu hình khóa Groq từ TranslationService.
         @returns {Generator[str, None, None]} Luồng từng mảnh văn bản gợi ý sạch (đã bỏ suy luận).
         """
@@ -285,7 +277,7 @@ class LocalPromptEnhancerService:
         messages = [
             {"role": "system", "content": SYSTEM_ENHANCE_PROMPT},
             *FEW_SHOT_EXAMPLES,
-            {"role": "user", "content": cls._build_user_message(clean_prompt, style_preset)},
+            {"role": "user", "content": cls._build_user_message(clean_prompt)},
         ]
 
         def _online_generator() -> Generator[str, None, None]:
@@ -314,7 +306,6 @@ class LocalPromptEnhancerService:
     def stream_enhance_prompt(
         cls,
         prompt: str,
-        style_preset: Optional[str] = None,
         auto_start: bool = True,
     ) -> Generator[str, None, None]:
         """
@@ -322,7 +313,6 @@ class LocalPromptEnhancerService:
         Đảm bảo đóng socket ngay khi Generator bị đóng (client bấm Dừng hoặc hủy kết nối).
 
         @param {str} prompt Mô tả thô của người dùng.
-        @param {Optional[str]} style_preset Phong cách tham chiếu tùy chọn.
         @param {bool} auto_start Tự động bật AI Local nếu cổng 8080 đang tắt.
         @returns {Generator[str, None, None]} Luồng từng mảnh chữ sạch (đã bỏ thẻ nội bộ).
         """
@@ -335,7 +325,7 @@ class LocalPromptEnhancerService:
             "messages": [
                 {"role": "system", "content": SYSTEM_ENHANCE_PROMPT},
                 *FEW_SHOT_EXAMPLES,
-                {"role": "user", "content": cls._build_user_message(clean_prompt, style_preset)},
+                {"role": "user", "content": cls._build_user_message(clean_prompt)},
             ],
             "temperature": 0.15,
             "top_p": 0.85,

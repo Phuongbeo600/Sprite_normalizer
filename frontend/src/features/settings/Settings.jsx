@@ -45,10 +45,10 @@ export default function Settings() {
         <div className="atelier-settings-header-title">
           <h2 className="atelier-settings-title-heading">
             <SettingsIcon size={22} color="#c084fc" />
-            <span>Cài Đặt Hệ Thống &amp; Thông Tin Ứng Dụng</span>
+            <span>Cài đặt hệ thống</span>
           </h2>
           <p className="atelier-settings-title-subtext">
-            Quản trị thông tin kiến trúc nền tảng Sprite Normalizer &amp; AI Studio.
+            Thiết lập và quản lý cấu hình ứng dụng.
           </p>
         </div>
       </div>

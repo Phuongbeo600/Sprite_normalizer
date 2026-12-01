@@ -74,9 +74,10 @@ export function useProjectTransition({ userId, onReady }) {
       const [config] = await Promise.all([
         configPromise, waitForTransition(PROJECT_TRANSITION_MIN_MS, controller.signal),
       ]);
+      void config;
       clearTimeout(timeout);
       if (controller.signal.aborted) return;
-      onReady(project, config.ai_enabled !== false);
+      onReady(project);
       setTransition({ project, phase: 'leaving', error: '' });
       await waitForTransition(PROJECT_TRANSITION_EXIT_MS, controller.signal);
       if (!controller.signal.aborted) setTransition(null);

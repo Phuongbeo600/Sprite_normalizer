@@ -366,7 +366,7 @@ class TestCharacterSizeNormalization(unittest.TestCase):
         )
         with patch(
             "backend.services.image_gen_service.AiCredentialsService.resolve_image_configuration",
-            return_value={"api_key": "mock-key", "provider": "openai", "base_url": None, "model": "mock-model"},
+            return_value={"api_key": "mock-key", "provider": "openai", "base_url": None, "model": "mock-model", "ready": True},
         ), patch(
             "backend.services.image_gen_service.load_fixed_reference_image_2_b64",
             return_value=None,

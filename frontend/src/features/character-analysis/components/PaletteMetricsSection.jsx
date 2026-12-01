@@ -73,11 +73,11 @@ export default function PaletteMetricsSection({ paletteMetrics }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
         <h4 style={{ margin: 0 }}>
           <Palette size={16} color="var(--accent-purple)" />
-          0. Bảng Màu Chuẩn & 6 Tiêu Chí Kỹ Thuật (Python Palette Engine)
+          Bảng màu &amp; Thông số màu sắc
         </h4>
         <span className="profile-tag success" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
           <Sparkles size={12} />
-          Đo đạc chính xác 100% (NumPy)
+          Phân tích tự động
         </span>
       </div>
 
@@ -85,8 +85,8 @@ export default function PaletteMetricsSection({ paletteMetrics }) {
       {paletteMetrics.dominant_colors && paletteMetrics.dominant_colors.length > 0 && (
         <div style={{ marginTop: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-            <strong style={{ fontSize: '0.75rem', color: 'var(--text-dim)', textTransform: 'uppercase' }}>
-              Bảng mã màu chủ đạo theo tỷ lệ bao phủ (Bấm ô để sao chép mã HEX):
+            <strong style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              Bảng màu chủ đạo
             </strong>
             {copiedHex && (
               <span style={{ fontSize: '0.7rem', color: '#10b981', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
@@ -94,6 +94,9 @@ export default function PaletteMetricsSection({ paletteMetrics }) {
               </span>
             )}
           </div>
+          <p style={{ margin: '0 0 8px', fontSize: '0.7rem', color: 'var(--text-dim)' }}>
+            Nhấn vào màu để sao chép mã HEX
+          </p>
           <div className="palette-swatches-grid">
             {paletteMetrics.dominant_colors.slice(0, 16).map((item, idx) => (
               <div

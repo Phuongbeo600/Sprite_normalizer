@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- Viền ngoài pha lê Pixel Art (nền trong suốt) -->
+  <rect x="6" y="2" width="2" height="1" fill="#120826" />
+  <rect x="5" y="3" width="1" height="1" fill="#120826" />
+  <rect x="8" y="3" width="1" height="1" fill="#120826" />
+  <rect x="4" y="4" width="1" height="1" fill="#120826" />
+  <rect x="9" y="4" width="1" height="1" fill="#120826" />
+  <rect x="3" y="5" width="1" height="1" fill="#120826" />
+  <rect x="10" y="5" width="1" height="1" fill="#120826" />
+  <rect x="2" y="6" width="1" height="5" fill="#120826" />
+  <rect x="11" y="6" width="1" height="5" fill="#120826" />
+  <rect x="3" y="11" width="1" height="1" fill="#120826" />
+  <rect x="10" y="11" width="1" height="1" fill="#120826" />
+  <rect x="4" y="12" width="1" height="1" fill="#120826" />
+  <rect x="9" y="12" width="1" height="1" fill="#120826" />
+  <rect x="5" y="13" width="1" height="1" fill="#120826" />
+  <rect x="8" y="13" width="1" height="1" fill="#120826" />
+  <rect x="6" y="14" width="2" height="1" fill="#120826" />
+
+  <!-- Mảng sáng góc trên trái -->
+  <rect x="6" y="3" width="1" height="1" fill="#f3e8ff" />
+  <rect x="5" y="4" width="2" height="1" fill="#e9d5ff" />
+  <rect x="4" y="5" width="1" height="1" fill="#f3e8ff" />
+  <rect x="3" y="6" width="1" height="1" fill="#e9d5ff" />
+  <rect x="7" y="3" width="1" height="1" fill="#c084fc" />
+  <rect x="5" y="5" width="2" height="1" fill="#c084fc" />
+  <rect x="4" y="6" width="2" height="1" fill="#c084fc" />
+  <rect x="3" y="7" width="2" height="1" fill="#c084fc" />
+
+  <!-- Mảng tím trung tâm -->
+  <rect x="7" y="4" width="2" height="1" fill="#a855f7" />
+  <rect x="7" y="5" width="2" height="1" fill="#9333ea" />
+  <rect x="6" y="6" width="2" height="1" fill="#a855f7" />
+  <rect x="5" y="7" width="2" height="1" fill="#a855f7" />
+  <rect x="7" y="7" width="2" height="1" fill="#9333ea" />
+  <rect x="3" y="8" width="2" height="1" fill="#a855f7" />
+  <rect x="5" y="8" width="2" height="1" fill="#9333ea" />
+  <rect x="3" y="9" width="2" height="1" fill="#9333ea" />
+
+  <!-- Mảng đổ bóng đậm góc phải dưới -->
+  <rect x="9" y="5" width="1" height="1" fill="#6b21a8" />
+  <rect x="8" y="6" width="2" height="1" fill="#7e22ce" />
+  <rect x="10" y="6" width="1" height="1" fill="#581c87" />
+  <rect x="9" y="7" width="2" height="1" fill="#6b21a8" />
+  <rect x="7" y="8" width="2" height="1" fill="#7e22ce" />
+  <rect x="9" y="8" width="2" height="1" fill="#581c87" />
+  <rect x="5" y="9" width="3" height="1" fill="#7e22ce" />
+  <rect x="8" y="9" width="3" height="1" fill="#581c87" />
+  <rect x="3" y="10" width="3" height="1" fill="#7e22ce" />
+  <rect x="6" y="10" width="4" height="1" fill="#581c87" />
+  <rect x="10" y="10" width="1" height="1" fill="#3b0764" />
+  <rect x="4" y="11" width="2" height="1" fill="#7e22ce" />
+  <rect x="6" y="11" width="3" height="1" fill="#581c87" />
+  <rect x="9" y="11" width="1" height="1" fill="#3b0764" />
+  <rect x="5" y="12" width="2" height="1" fill="#6b21a8" />
+  <rect x="7" y="12" width="2" height="1" fill="#4c1d95" />
+  <rect x="6" y="13" width="1" height="1" fill="#581c87" />
+  <rect x="7" y="13" width="1" height="1" fill="#3b0764" />
+
+  <!-- Ngôi sao AI phát sáng góc trên phải -->
+  <rect x="13" y="1" width="1" height="1" fill="#facc15" />
+  <rect x="12" y="2" width="1" height="1" fill="#facc15" />
+  <rect x="13" y="2" width="1" height="1" fill="#fef9c3" />
+  <rect x="14" y="2" width="1" height="1" fill="#facc15" />
+  <rect x="11" y="3" width="1" height="1" fill="#facc15" />
+  <rect x="12" y="3" width="1" height="1" fill="#fef9c3" />
+  <rect x="13" y="3" width="1" height="1" fill="#ffffff" />
+  <rect x="14" y="3" width="1" height="1" fill="#fef9c3" />
+  <rect x="15" y="3" width="1" height="1" fill="#facc15" />
+  <rect x="12" y="4" width="1" height="1" fill="#f59e0b" />
+  <rect x="13" y="4" width="1" height="1" fill="#fef08a" />
+  <rect x="14" y="4" width="1" height="1" fill="#f59e0b" />
+  <rect x="13" y="5" width="1" height="1" fill="#f59e0b" />
+</svg>

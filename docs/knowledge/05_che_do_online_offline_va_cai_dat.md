@@ -29,21 +29,12 @@
 
 Trong Sprite Normalizer & AI Studio, **mỗi dự án có thể dùng một API Key tạo ảnh riêng** (không nhập ở mục Cài đặt chung bên ngoài). Cách cấu hình:
 1. Mở dự án bạn muốn thiết lập, sau đó chọn tab **Cài đặt dự án** trên thanh menu bên trái.
-2. Chọn nhà cung cấp muốn dùng: **Google Gemini** hoặc **OpenAI** (nếu dùng dịch vụ tương thích OpenAI, có thể điền thêm **Base URL**; mặc định là `https://api.openai.com/v1`).
+2. Chọn một trong ba nguồn: **Mặc định hệ thống**, **Google Gemini** hoặc **OpenAI / API tương thích**.
 3. Dán API Key vào ô nhập (nếu dự án đã lưu key trước đó, hệ thống sẽ che bớt ký tự key để bảo mật và hiện nút để thay đổi).
-4. Bấm **Kiểm tra kết nối** để xác minh key hợp lệ trước khi dùng.
-5. Bấm **Lưu cấu hình** để lưu riêng cho dự án này.
+4. Có thể bấm **Kiểm tra kết nối** để thử cấu hình đang xem mà chưa lưu.
+5. Bấm **Lưu cấu hình**: backend tự kiểm tra key và quyền truy cập model; chỉ lưu khi hợp lệ. Nếu lỗi, hộp thoại ở giữa màn hình giải thích nguyên nhân và cấu hình cũ được giữ nguyên.
 
-*Lưu ý về thứ tự ưu tiên khóa:* Nếu dự án có lưu API Key riêng, hệ thống sẽ ưu tiên dùng **key riêng của dự án**. Nếu dự án chưa nhập key riêng nhưng máy chủ đã cấu hình sẵn khóa mặc định trong tệp `.env` (ví dụ Google Gemini, OpenAI hoặc Cloudflare Workers AI), màn hình **Tạo ảnh AI** sẽ tự nhận **nguồn mặc định của hệ thống**.
-
-### Công tắc "Bật / Tắt tính năng AI" trong Cài đặt dự án có tác dụng gì?
-
-**Câu hỏi tương tự:** Tại sao tab Tạo ảnh AI có chữ "Tắt" màu đỏ và ổ khóa? Chế độ an toàn AI là gì?
-
-Ở đầu màn hình **Cài đặt dự án** có một công tắc **Bật / Tắt toàn bộ chức năng AI** của riêng dự án đó:
-- Khi bạn **Tắt**, trạng thái được lưu ngay lập tức: tab **Tạo ảnh AI** sẽ hiện huy hiệu ổ khóa **Tắt** và nút **Bắt Đầu Rèn Đúc Ảnh Sprite** bị khóa để tránh bấm nhầm làm tốn lượt gọi API.
-- Các công cụ không gọi API ngoài như **Phân tích Sprite**, **Xử lý ảnh**, **Kho tài nguyên** và **Thử nghiệm Godot** vẫn hoạt động bình thường.
-- Để mở lại, vào **Cài đặt dự án** và gạt công tắc AI sang **Bật**.
+**Nguồn tạo ảnh được chọn rõ ràng:** Chế độ **Mặc định hệ thống** đọc bộ `IMAGE_GEN_PROVIDER`, `IMAGE_GEN_API_KEY`, `IMAGE_GEN_MODEL` trong `.env`; Cloudflare dùng các biến `CLOUDFLARE_*` tương ứng. Địa chỉ API tạo ảnh OpenAI và Gemini cố định trong code provider, không cấu hình qua env hoặc dự án. Chế độ **Gemini/OpenAI** dùng key và model riêng của đúng nhà cung cấp trong dự án. Chuyển sang hệ thống không xóa key riêng. Thiếu key/model riêng sẽ báo lỗi, không tự chuyển sang hệ thống. Mỗi nhà cung cấp giữ model riêng; chuyển lựa chọn chưa lưu không đổi API đang dùng. Thanh thông tin phía trên hiển thị cấu hình đã lưu thực tế.
 
 ---
 

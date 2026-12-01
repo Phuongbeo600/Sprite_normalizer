@@ -55,7 +55,6 @@ class TestAiCredentialsService(unittest.TestCase):
                 api_provider TEXT DEFAULT 'gemini',
                 gemini_api_key TEXT DEFAULT NULL,
                 openai_api_key TEXT DEFAULT NULL,
-                openai_base_url TEXT DEFAULT 'https://api.openai.com/v1',
                 ai_enabled BOOLEAN DEFAULT 1
             )
         """))
@@ -68,8 +67,8 @@ class TestAiCredentialsService(unittest.TestCase):
 
         # Chèn dự án 2: Có key OpenAI, ai_enabled = 0 (bị tắt)
         self.db.execute(text("""
-            INSERT INTO projects (id, name, api_provider, openai_api_key, openai_base_url, ai_enabled)
-            VALUES (2, 'Dự án tắt AI', 'openai', 'db-openai-key-67890', 'https://proxy.custom/v1', 0)
+            INSERT INTO projects (id, name, api_provider, openai_api_key, ai_enabled)
+            VALUES (2, 'Dự án tắt AI', 'openai', 'db-openai-key-67890', 0)
         """))
         self.db.commit()
 
@@ -127,7 +126,7 @@ class TestAiCredentialsService(unittest.TestCase):
         )
         self.assertEqual(key2, "db-openai-key-67890")
         self.assertEqual(provider2, "openai")
-        self.assertEqual(base2, "https://proxy.custom/v1")
+        self.assertEqual(base2, "https://api.openai.com/v1")
 
     def test_environment_variable_fallback(self):
         """Ưu tiên số 3: Khi không có trong CSDL hoặc không có project_id, lấy từ .env."""
@@ -140,13 +139,6 @@ class TestAiCredentialsService(unittest.TestCase):
         )
         self.assertEqual(key, "env-gemini-key")
         self.assertEqual(provider, "gemini")
-
-    def test_is_ai_enabled_logic(self):
-        """Kiểm tra cờ ai_enabled: dự án 1 bật, dự án 2 tắt, dự án không tồn tại mặc định bật."""
-        self.assertTrue(AiCredentialsService.is_ai_enabled(1, db=self.db))
-        self.assertFalse(AiCredentialsService.is_ai_enabled(2, db=self.db))
-        self.assertTrue(AiCredentialsService.is_ai_enabled(None, db=self.db))
-        self.assertTrue(AiCredentialsService.is_ai_enabled(999, db=self.db))
 
     def test_service_delegations_preserve_behavior(self):
         """Xác nhận ImageGenService ủy quyền chính xác."""

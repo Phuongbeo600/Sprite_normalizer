@@ -3,7 +3,7 @@
 
 // 2. THƯ VIỆN BÊN NGOÀI
 // Các biểu tượng giữ nguyên nhãn và kích thước trong bảng điều khiển.
-import { Sliders, Scaling, LoaderCircle, Anchor, Sparkles, Download } from 'lucide-react';
+import { Sliders, Scaling, LoaderCircle, Anchor, Sparkles, Download, Save } from 'lucide-react';
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
 // Khung thẻ gập mở Accordion cho các công cụ thiết lập.
@@ -40,7 +40,10 @@ export default function SingleImageInspector({
   setShowResult,
   setZoom,
   setPanOffset,
-  nameStem
+  nameStem,
+  canSaveSingleProfile = false,
+  currentProject = null,
+  onOpenSaveSingleModal
 }) {
   return (
     <>
@@ -244,6 +247,18 @@ export default function SingleImageInspector({
                 Kết quả
               </button>
             </div>
+
+            {canSaveSingleProfile && currentProject?.id && (
+              <button
+                type="button"
+                className="atelier-btn-primary-action"
+                disabled={Boolean(busy)}
+                onClick={onOpenSaveSingleModal}
+              >
+                <Save size={14} />
+                <span>Lưu vào hồ sơ</span>
+              </button>
+            )}
 
             <a
               className="atelier-btn-secondary-action"

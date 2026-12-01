@@ -18,14 +18,15 @@ from .project import (
     ProjectCreateRequest,
     ProjectItem,
     ProjectListResponse,
-    ProjectApiConfigRequest,
-    SaveCharacterPresetRequest
+    ProjectApiConfigRequest
 )
 # Schemas đo màu nhân vật đang dùng
 from .character import (
     DominantColorItem,
     PaletteMetrics,
 )
+# Schemas lưu và mở lại phiên làm việc AI
+from .ai_session import AiSessionUpsertRequest
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -42,8 +43,9 @@ __all__ = [
     "ProjectItem",
     "ProjectListResponse",
     "ProjectApiConfigRequest",
-    "SaveCharacterPresetRequest",
     # Schemas nhân vật đang sử dụng
     "DominantColorItem",
     "PaletteMetrics",
+    # Schemas phiên làm việc AI
+    "AiSessionUpsertRequest",
 ]

@@ -122,20 +122,22 @@ class GeminiProvider(BaseAiProvider):
             return False, "Chưa cung cấp Google Gemini API Key để kiểm tra."
 
         test_model = (model or self.DEFAULT_MODEL).strip()
-        url = self.API_URL_TEMPLATE.format(model=test_model)
+        # Tra cứu metadata model (0 token), hỗ trợ kiểm tra cả model tạo ảnh Imagen lẫn Gemini
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{test_model}"
         headers = {
             "x-goog-api-key": clean_key,
-            "Content-Type": "application/json"
-        }
-        payload = {
-            "contents": [{"parts": [{"text": "ping"}]}],
-            "generationConfig": {"maxOutputTokens": 5}
         }
 
         try:
-            resp = requests.post(url, json=payload, headers=headers, timeout=12)
+            resp = requests.get(url, headers=headers, timeout=12)
             if resp.status_code == 200:
-                return True, f"Kết nối thành công! Khóa Google Gemini API hoạt động hoàn hảo với mô hình {test_model}."
+                return True, f"200 OK — API Key hợp lệ và mô hình '{test_model}' sẵn sàng sử dụng (0 token)."
+            if resp.status_code == 401:
+                return False, "401 Unauthorized — Google Gemini API Key không hợp lệ hoặc đã bị thu hồi."
+            if resp.status_code == 403:
+                return False, "403 Forbidden — API Key bị hạn chế quyền hoặc chưa bật thanh toán cho dự án Google Cloud."
+            if resp.status_code == 404:
+                return False, f"404 Not Found — API Key hợp lệ nhưng tên mô hình '{test_model}' không tồn tại hoặc tài khoản chưa được cấp quyền dùng."
 
             # Bóc tách lỗi chi tiết cho người dùng
             try:

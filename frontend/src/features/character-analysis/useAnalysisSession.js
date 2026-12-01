@@ -5,13 +5,11 @@ import { useState, useEffect, useRef } from "react";
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Dữ liệu và yêu cầu của tính năng)
 import { requestAnalysis } from './analysisApi';
-// Ảnh tham chiếu được khôi phục thành File khi mở lại hồ sơ đã lưu.
-import { restorePresetReference } from './presetReferenceImage';
 
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH (Không sử dụng)
 
 /** Sở hữu trạng thái và thao tác của phiên đo đạc Python hiện tại. */
-export function useAnalysisSession({ loadedPresetData }) {
+export function useAnalysisSession({ restoreRequest = null } = {}) {
   // ========================================================
   // TRẠNG THÁI ẢNH THAM CHIẾU & ĐO ĐẠC MÀU SẮC
   // ========================================================
@@ -19,7 +17,7 @@ export function useAnalysisSession({ loadedPresetData }) {
   const [referenceSize, setReferenceSize] = useState(null);
   const referenceVersion = useRef(0);
 
-  // Trạng thái dữ liệu đo đạc giải phẫu hình học (CharacterMetrics khi nạp từ preset)
+  // Trạng thái dữ liệu đo đạc giải phẫu hình học
   const [metrics, setMetrics] = useState(null);
   const [colorError, setColorError] = useState('');
   const [localAction, setLocalAction] = useState(null);
@@ -30,6 +28,20 @@ export function useAnalysisSession({ loadedPresetData }) {
     region_measurements: null,
     manual_region_measurements: null,
   });
+
+  // Nạp nguyên bộ kết quả đã lưu; tăng phiên bản để kết quả đo cũ không ghi đè.
+  useEffect(() => {
+    if (!restoreRequest) return;
+    referenceVersion.current += 1;
+    const analysis = restoreRequest.session.analysis_data || {};
+    const file = restoreRequest.referenceFile;
+    setReference(file ? { file, name: file.name, url: URL.createObjectURL(file) } : null);
+    setReferenceSize(analysis.native_size_wh || null);
+    setMetrics(analysis.metrics || null);
+    setProfileData({ palette_metrics: null, pixel_art_report: null, region_measurements: null,
+      manual_region_measurements: null, ...(analysis.profile_data || {}) });
+    setColorError(''); setLocalAction(null);
+  }, [restoreRequest?.token]);
 
   // Dọn dẹp bộ nhớ URL tạm và tự động đọc kích thước pixel gốc (W × H) của ảnh mẫu
   useEffect(() => {
@@ -60,28 +72,6 @@ export function useAnalysisSession({ loadedPresetData }) {
       URL.revokeObjectURL(reference.url);
     };
   }, [reference]);
-
-  // Nạp dữ liệu khi người dùng bấm "Mở lại trong Studio" từ trang Hồ sơ đã lưu
-  useEffect(() => {
-    if (loadedPresetData) {
-      referenceVersion.current += 1;
-      setReference(null);
-      setLocalAction(null);
-      setColorError('');
-      try {
-        setReference(restorePresetReference(loadedPresetData.reference_image, loadedPresetData.sprite_name || 'sprite_sample.png'));
-      } catch (error) {
-        setColorError(error.message);
-      }
-      setMetrics(loadedPresetData.metrics_data || null);
-      const savedProfile = loadedPresetData.profile_data || {};
-      setProfileData({
-        ...savedProfile,
-        palette_metrics: savedProfile.palette_metrics || savedProfile.global_analysis?.palette_metrics,
-        pixel_art_report: savedProfile.pixel_art_report || savedProfile.global_analysis?.pixel_art_report,
-      });
-    }
-  }, [loadedPresetData]);
 
   /**
    * Xử lý nạp ảnh nhân vật mẫu từ máy tính của người dùng.

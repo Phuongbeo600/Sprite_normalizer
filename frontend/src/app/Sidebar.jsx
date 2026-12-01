@@ -18,7 +18,6 @@ import {
   Gamepad2,
   Sparkles,
   FolderOpen,
-  Lock,
   Users,
   LogOut,
   ShieldCheck,
@@ -69,7 +68,6 @@ export default function Sidebar({
   activeTab,
   currentProject,
   onSelectTab,
-  isAiEnabled = true,
   currentUser = null,
   onLogout = null,
   onOpenProfile = null
@@ -112,30 +110,10 @@ export default function Sidebar({
               <button
                 className={`minimal-nav-item ${activeTab === 'image_gen' ? 'active' : ''}`}
                 onClick={() => onSelectTab('image_gen')}
-                style={{ opacity: isAiEnabled ? 1 : 0.75 }}
-                title={!isAiEnabled ? 'Tính năng AI đang tắt trong Cài đặt dự án' : 'Tạo ảnh AI Sprite Sheet'}
+                title="Tạo ảnh AI Sprite Sheet"
               >
                 <Sparkles size={18} />
                 <span>Tạo ảnh AI</span>
-                {!isAiEnabled && (
-                  <span
-                    style={{
-                      marginLeft: 'auto',
-                      fontSize: '0.625rem',
-                      padding: '1px 5px',
-                      borderRadius: '4px',
-                      background: 'rgba(239, 68, 68, 0.2)',
-                      color: '#f87171',
-                      border: '1px solid rgba(239, 68, 68, 0.4)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '2px'
-                    }}
-                  >
-                    <Lock size={9} />
-                    Tắt
-                  </span>
-                )}
               </button>
 
               {/* Mục 3: Xử lý ảnh */}

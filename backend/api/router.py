@@ -14,6 +14,8 @@ from fastapi import APIRouter
 # ========================================================
 # projects_router: Phân hệ quản lý dự án CRUD MySQL (/api/projects)
 from backend.api.v1.projects import projects_router
+# ai_sessions_router: Phân hệ lưu và mở lại phiên làm việc AI theo dự án (/api/projects/{id}/ai-sessions)
+from backend.api.v1.ai_sessions import ai_sessions_router
 # sprites_router: Phân hệ chuẩn hóa và phân tích giải phẫu (/api/normalize, /api/analyze)
 from backend.api.v1.sprites import sprites_router
 # image_gen_router: Phân hệ tạo ảnh nhân vật / sprite bằng mô hình AI (/api/image-gen)
@@ -46,6 +48,7 @@ api_router = APIRouter(prefix="/api")
 api_router.include_router(auth_router)
 api_router.include_router(users_router)
 api_router.include_router(projects_router)
+api_router.include_router(ai_sessions_router)
 api_router.include_router(sprites_router)
 api_router.include_router(image_gen_router)
 api_router.include_router(translation_router)

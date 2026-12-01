@@ -3,6 +3,9 @@
 # ========================================================
 # base64: Chuyển đổi qua lại giữa mảng byte nhị phân (MEDIUMBLOB) và chuỗi Data URL Base64
 import base64
+# io, re: Kiểm tra ảnh và khóa ô trước khi bắt đầu thay dữ liệu
+import io
+import re
 # typing: Khai báo kiểu danh sách, từ điển, tùy chọn
 from typing import List, Optional, Dict, Any
 
@@ -11,6 +14,8 @@ from typing import List, Optional, Dict, Any
 # ========================================================
 # sqlalchemy: Phiên làm việc cơ sở dữ liệu Session
 from sqlalchemy.orm import Session
+# Pillow: Xác thực dữ liệu ảnh thật trước khi thay bộ ô
+from PIL import Image
 
 # ========================================================
 # 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Repositories & Schemas)
@@ -159,55 +164,31 @@ class TestbedService:
         """
         Tạo mới hoặc cập nhật một nhân vật và lưu toàn bộ các ô ảnh rời vào MySQL.
         """
-        char_id = req.id
-
-        if char_id:
-            # Cập nhật nhân vật đã có
-            self.repo.update_character(db, char_id, req.project_id, {
-                "name": req.name,
-                "cell_width": req.cell_width,
-                "cell_height": req.cell_height,
-                "fps": req.fps,
-                "scale_ratio": req.scale_ratio,
-                "pos_x": req.pos_x,
-                "order_index": req.order_index
-            })
-        else:
-            # Tạo mới nhân vật
-            char_id = self.repo.create_character(
-                db=db,
-                project_id=req.project_id,
-                name=req.name,
-                cell_width=req.cell_width,
-                cell_height=req.cell_height,
-                fps=req.fps,
-                scale_ratio=req.scale_ratio,
-                pos_x=req.pos_x,
-                order_index=req.order_index
-            )
-
         # Lưu đồng loạt các ô ảnh rời nếu có
-        if req.slots_data:
-            for slot_key, data_url in req.slots_data.items():
-                if data_url and not data_url.startswith("blob:") and len(data_url) > 20:
-                    frame_bytes = self._base64_to_bytes(data_url)
-                    # Xác định hướng và số thứ tự từ mã ô (VD: down_0 -> hướng down, frame 0)
-                    parts = slot_key.split("_")
-                    direction = parts[0] if len(parts) > 0 else "down"
-                    try:
-                        frame_idx = int(parts[1]) if len(parts) > 1 else 0
-                    except ValueError:
-                        frame_idx = 0
-
-                    self.repo.save_or_update_slot(
-                        db=db,
-                        character_id=char_id,
-                        project_id=req.project_id,
-                        slot_key=slot_key,
-                        frame_image_bytes=frame_bytes,
-                        direction=direction,
-                        frame_index=frame_idx
-                    )
+        slots = None
+        if 'slots_data' in req.model_fields_set and req.slots_data is not None:
+            slots = {}
+            for key, data_url in req.slots_data.items():
+                if not re.fullmatch(r'(down|side|up)_[0-4]', key):
+                    raise ValueError('Khóa ô ảnh không hợp lệ.')
+                if not data_url.startswith('data:image/') or ';base64,' not in data_url:
+                    raise ValueError('Ô ảnh phải chứa dữ liệu ảnh Base64.')
+                try:
+                    image_bytes = base64.b64decode(data_url.split(',', 1)[1], validate=True)
+                    with Image.open(io.BytesIO(image_bytes)) as image:
+                        image.verify()
+                except Exception as exc:
+                    raise ValueError('Dữ liệu ô ảnh không hợp lệ.') from exc
+                slots[key] = image_bytes
+        # Cập nhật nhân vật đã có
+        # Tạo mới nhân vật
+        # Xác định hướng và số thứ tự từ mã ô (VD: down_0 -> hướng down, frame 0)
+        char_id = self.repo.save_character_package(db, req.id, {
+            'project_id': req.project_id, 'name': req.name,
+            'cell_width': req.cell_width, 'cell_height': req.cell_height,
+            'fps': req.fps, 'scale_ratio': req.scale_ratio,
+            'pos_x': req.pos_x, 'order_index': req.order_index
+        }, slots)
 
         return {
             "status": "success",

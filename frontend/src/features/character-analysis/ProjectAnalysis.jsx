@@ -22,6 +22,7 @@ import { useAnalysisSession } from './useAnalysisSession';
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Tệp định dạng)
 // ========================================================
 // Kế thừa phong cách Dark Fantasy Atelier từ analysis-atelier.css
+import { useAiSession } from '../ai-sessions/AiSessionContext.jsx';
 import './analysis-atelier.css';
 
 /**
@@ -30,7 +31,6 @@ import './analysis-atelier.css';
  * 
  * @param {Object} props Thuộc tính truyền vào component.
  * @param {Object} props.currentProject Dự án hiện tại đang mở (chứa id, name).
- * @param {Object|null} props.loadedPresetData Bản ghi preset được nạp từ trang Thư viện Presets.
  * @param {boolean} props.isActive Studio đang được hiển thị trong dự án.
  * @param {Function} [props.onSelectTab] Hàm chuyển đổi tab trong dự án.
  * @param {Function} [props.onSendPromptToImageGen] Hàm chuyển tiếp ảnh mẫu sang màn hình Tạo ảnh AI.
@@ -39,12 +39,13 @@ import './analysis-atelier.css';
  */
 export default function ProjectAnalysis({
   currentProject,
-  loadedPresetData,
   isActive = true,
   onSelectTab = null,
   onSendPromptToImageGen = null,
   onTransferToWorkspace = null,
 }) {
+  const referenceInputRef = React.useRef(null);
+  const aiSession = useAiSession();
   const {
     reference,
     referenceSize,
@@ -58,7 +59,7 @@ export default function ProjectAnalysis({
     palette,
     pixelReport,
     progress,
-  } = useAnalysisSession({ currentProject, loadedPresetData, isActive });
+  } = useAnalysisSession({ restoreRequest: aiSession?.restoreRequest });
 
   /**
    * Chuyển sang tab Tạo ảnh AI và đính kèm ảnh tham chiếu cùng kích thước ảnh mẫu gốc (W × H)
@@ -73,12 +74,13 @@ export default function ProjectAnalysis({
         (metrics?.canvas_width && metrics?.canvas_height ? [metrics.canvas_width, metrics.canvas_height] : null);
       const anatomyPayload = {
         native_size_wh: uploadedImageSize,
+        analysis_data: { native_size_wh: uploadedImageSize, metrics: metrics || null, profile_data: profileData, color_count: measuredColorCount },
         metrics: metrics || null,
         region_measurements: profileData.region_measurements || null,
         manual_region_measurements: profileData.manual_region_measurements || null,
         color_count: measuredColorCount && measuredColorCount > 0 ? measuredColorCount : null,
       };
-      onSendPromptToImageGen('', '', reference.file, anatomyPayload);
+      onSendPromptToImageGen('', reference.file, anatomyPayload);
       return;
     }
     if (onSelectTab) {
@@ -95,29 +97,18 @@ export default function ProjectAnalysis({
         <div className="atelier-analysis-title-group">
           <h1 className="atelier-analysis-heading">
             <Sparkles size={20} />
-            <span>Phân tích Giải Phẫu &amp; Đo Đạc Sprite (Python)</span>
+            <span>Phân tích ảnh mẫu</span>
           </h1>
-          <p className="atelier-analysis-subtext">
-            Bóc tách hình học pixel và phân tích bảng màu chuẩn xác bằng Python thuần.
-          </p>
         </div>
 
         <div className="atelier-analysis-header-actions">
-          {reference ? (
-            <span className="atelier-analysis-file-badge" title={reference.name}>
-              {reference.name}{referenceSize ? ` (${referenceSize[0]} × ${referenceSize[1]} px)` : ''}
-            </span>
-          ) : (
-            <span className="atelier-analysis-file-badge" style={{ color: '#94a3b8', borderColor: 'rgba(255,255,255,0.1)' }}>
-              Chưa nạp ảnh mẫu
-            </span>
-          )}
 
           {/* Nút nạp ảnh tham chiếu */}
           <label className="atelier-analysis-btn-upload">
             <FolderOpen size={15} />
-            <span>{reference ? 'Đổi ảnh tham chiếu' : 'Chọn ảnh sprite mẫu'}</span>
+            <span>{reference ? 'Đổi ảnh' : 'Chọn ảnh mẫu'}</span>
             <input
+              ref={referenceInputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp"
               onChange={handleReferenceChange} //lắng nghe sự kiện và gọi hàm
@@ -135,7 +126,7 @@ export default function ProjectAnalysis({
               title={reference?.file ? 'Chuyển sang tab Tạo ảnh AI kèm ảnh mẫu hiện tại' : 'Chuyển sang tab Tạo ảnh AI'}
             >
               <Sparkles size={15} />
-              <span>Chuyển sang Tạo ảnh AI</span>
+              <span>Sang Tạo ảnh</span>
               <ArrowRight size={14} />
             </button>
           )}
@@ -155,6 +146,8 @@ export default function ProjectAnalysis({
       {/* ================================================================ */}
       <TabReferenceView
         reference={reference}
+        referenceSize={referenceSize}
+        onPickReference={() => referenceInputRef.current?.click()}
         onMeasure={handleLocalMeasure}
         localAction={localAction}
         metrics={metrics}

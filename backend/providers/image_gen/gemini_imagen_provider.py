@@ -35,11 +35,12 @@ class GeminiImagenProvider(BaseImageGenProvider):
 
     # Danh sách các phiên bản mô hình Imagen 3 khả dụng của Google
     CANDIDATE_MODELS = [
-        "imagen-3.0-generate-002",
+        "gemini-nano-banana-2.1",
         "imagen-3.0-fast-generate-001"
     ]
 
     DEFAULT_MODEL = CANDIDATE_MODELS[0]
+    DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
     # Các tỉ lệ khung hình hợp lệ được hỗ trợ bởi Imagen 3
     VALID_RATIOS = {"1:1", "3:4", "4:3", "16:9", "9:16"}
@@ -48,10 +49,8 @@ class GeminiImagenProvider(BaseImageGenProvider):
         self,
         api_key: str,
         prompt: str,
-        negative_prompt: Optional[str] = None,
         aspect_ratio: str = "1:1",
         number_of_images: int = 1,
-        base_url: Optional[str] = None,
         model: Optional[str] = None,
         image: Optional[str] = None,
         reference_image_2: Optional[str] = None
@@ -62,10 +61,8 @@ class GeminiImagenProvider(BaseImageGenProvider):
 
         @param {str} api_key Khóa Google Gemini API.
         @param {str} prompt Lời nhắc mô tả ảnh cần tạo.
-        @param {Optional[str]} negative_prompt Lời nhắc các chi tiết cần loại bỏ.
         @param {str} aspect_ratio Tỉ lệ khung hình ('1:1', '3:4', '4:3', '16:9', '9:16').
         @param {int} number_of_images Số lượng ảnh mong muốn (tối đa 4).
-        @param {Optional[str]} base_url Địa chỉ máy chủ tùy chọn.
         @param {Optional[str]} model Mô hình Imagen cụ thể cần dùng.
         @param {Optional[str]} image Chuỗi Base64 ảnh mẫu tham chiếu số 1 nếu có.
         @param {Optional[str]} reference_image_2 Chuỗi Base64 ảnh tham chiếu số 2 cố định nếu có.
@@ -85,8 +82,6 @@ class GeminiImagenProvider(BaseImageGenProvider):
             "aspectRatio": target_ratio,
             "outputMimeType": "image/png"
         }
-        if negative_prompt:
-            parameters_dict["negativePrompt"] = negative_prompt
 
         instance_data: Dict[str, Any] = {"prompt": prompt}
         if reference_b64_list:
@@ -103,7 +98,7 @@ class GeminiImagenProvider(BaseImageGenProvider):
         models_to_try = [model.strip()] if model and model.strip() else self.CANDIDATE_MODELS
         for model_name in models_to_try:
             # 1. Thử gọi qua endpoint predict (chuẩn Imagen 3)
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:predict"
+            url = f"{self.DEFAULT_BASE_URL}/models/{model_name}:predict"
             headers = {
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json"
@@ -144,7 +139,7 @@ class GeminiImagenProvider(BaseImageGenProvider):
 
                 # 2. Nếu mô hình hỗ trợ generateContent (chẳng hạn gemini-*-image hoặc multimodal generateContent)
                 elif resp.status_code == 404 or "not found" in resp.text.lower():
-                    gen_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                    gen_url = f"{self.DEFAULT_BASE_URL}/models/{model_name}:generateContent"
                     parts: List[Dict[str, Any]] = [{"text": prompt}]
                     for ref_b64 in reference_b64_list:
                         parts.append({

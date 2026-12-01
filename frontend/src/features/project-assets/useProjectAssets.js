@@ -4,18 +4,21 @@ import { useState, useEffect, useRef, useCallback } from "react";
 // 2. THƯ VIỆN BÊN NGOÀI (Không sử dụng)
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Dữ liệu và yêu cầu của tính năng)
-import { fetchAssetList, presetCollectionUrl, requestPresetDetail, requestSpriteFrames, fetchSpriteFile, requestDeleteSprite, requestDeletePreset, requestDeleteCharacter, requestDeleteMap, fetchAssetMap } from './assetRequests';
+import { fetchAssetList, requestSpriteFrames, fetchSpriteFile, fetchSingleAssetFile, fetchWorkspaceSheetReopenPayload, requestDeleteSprite, requestDeleteSpriteVariant, requestDeleteCharacter, requestDeleteMap, fetchAssetMap } from './assetRequests';
 import { buildWorkspaceSheetPayload } from './assetMetadata';
 
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH (Không sử dụng)
 
 /** Sở hữu trạng thái và thao tác của phiên; giữ nguyên thứ tự hiệu ứng hiện tại. */
-export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudio, onLoadSpriteToWorkspace, onDeployCharactersToGodot, onTransferToGodot, onSelectTab }) {
+export function useProjectAssets({ currentProject, isActive, onLoadSpriteToWorkspace, onDeployCharactersToGodot, onTransferToGodot, onSelectTab }) {
+  const activeProjectId = useRef(currentProject?.id);
+  activeProjectId.current = currentProject?.id;
   // ========================================================
   // TRẠNG THÁI DỮ LIỆU TỪ MYSQL
   // ========================================================
-  const [presets, setPresets] = useState([]);
   const [sprites, setSprites] = useState([]);
+  const [singleSprites, setSingleSprites] = useState([]);
+  const [sheetPacks, setSheetPacks] = useState([]);
   const [characters, setCharacters] = useState([]);
   const [mapData, setMapData] = useState(null);
 
@@ -49,13 +52,9 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
   // ========================================================
   // TRẠNG THÁI MODAL CHI TIẾT
   // ========================================================
-  const [selectedPreset, setSelectedPreset] = useState(null);
   const [selectedSprite, setSelectedSprite] = useState(null);
   const [selectedCharacter, setSelectedCharacter] = useState(null);
   const [selectedMap, setSelectedMap] = useState(null);
-
-  const [copiedPos, setCopiedPos] = useState(false);
-  const [copiedNeg, setCopiedNeg] = useState(false);
 
   // ========================================================
   // TẢI TOÀN BỘ TÀI NGUYÊN TỪ CƠ SỞ DỮ LIỆU MYSQL
@@ -68,11 +67,12 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
     const projectId = currentProject.id;
 
     try {
-      // 1. Lấy danh sách Preset & Prompt AI
-      const pPromise = fetchAssetList(presetCollectionUrl(projectId), 'data');
-
-      // 2. Lấy danh sách Ảnh Sprite & Sheet
+      // 2. Lấy danh sách Ảnh Sprite & Sheet (Kho Ảnh Tạo)
       const sPromise = fetchAssetList(`/api/sprites?project_id=${projectId}`, 'sprites');
+
+      // 2b. Lấy danh sách Ảnh Đơn & Bộ Sheet đã lưu trong Kho Ảnh Xử Lý
+      const singlePromise = fetchAssetList(`/api/workspace/single-sprites?project_id=${projectId}`, 'items');
+      const sheetPackPromise = fetchAssetList(`/api/workspace/sheet-packs?project_id=${projectId}`, 'items');
 
       // 3. Lấy danh sách Nhân vật Godot
       const cPromise = fetchAssetList(`/api/testbed/characters?project_id=${projectId}`, 'characters');
@@ -80,12 +80,20 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
       // 4. Lấy thông tin Bản đồ nền
       const mPromise = fetchAssetMap(projectId);
 
-      const [pRes, sRes, cRes, mRes] = await Promise.all([pPromise, sPromise, cPromise, mPromise]);
+      const [sRes, singleRes, sheetRes, cRes, mRes] = await Promise.all([
+        sPromise,
+        singlePromise,
+        sheetPackPromise,
+        cPromise,
+        mPromise,
+      ]);
 
-      setPresets(pRes);
       setSprites(sRes);
+      setSingleSprites(singleRes);
+      setSheetPacks(sheetRes);
       setCharacters(cRes);
       setMapData(mRes);
+      return sRes;
     } catch (err) {
       setError(err.message || 'Lỗi khi đồng bộ tài nguyên từ MySQL.');
     } finally {
@@ -103,22 +111,79 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
     previousProjectId.current = projectId;
   }, [isActive, fetchAllAssets]);
 
+  // Đồng bộ tức thì Kho Ảnh Đơn, Kho Ảnh Sheet & Kho Map khi người dùng vừa lưu
+  useEffect(() => {
+    const handleWorkspaceSaved = (event) => {
+      if (Number(event.detail?.projectId) === Number(activeProjectId.current)) {
+        fetchAllAssets();
+      }
+    };
+    window.addEventListener('sprite:single-saved', handleWorkspaceSaved);
+    window.addEventListener('sprite:sheet-saved', handleWorkspaceSaved);
+    window.addEventListener('sprite:map-saved', handleWorkspaceSaved);
+    return () => {
+      window.removeEventListener('sprite:single-saved', handleWorkspaceSaved);
+      window.removeEventListener('sprite:sheet-saved', handleWorkspaceSaved);
+      window.removeEventListener('sprite:map-saved', handleWorkspaceSaved);
+    };
+  }, [fetchAllAssets]);
+
   // ========================================================
   // CÁC THAO TÁC XỬ LÝ (ACTION HANDLERS)
   // ========================================================
 
   /**
+   * Tải nguyên vẹn ảnh đơn từ Kho Ảnh Đơn và mở lại trong chế độ xử lý ảnh đơn tại Workspace.
+   *
+   * @param {Object} singleItem Bản ghi ảnh đơn đã lưu.
+   * @returns {Promise<boolean>} True nếu nạp thành công vào Workspace.
+   */
+  const handleReopenSingleInWorkspace = async (singleItem) => {
+    if (!onLoadSpriteToWorkspace || !currentProject?.id) return false;
+    try {
+      const file = await fetchSingleAssetFile(currentProject.id, singleItem);
+      onLoadSpriteToWorkspace(file, null, {
+        targetMode: 'single',
+        singleAssetId: singleItem.id,
+      });
+      return true;
+    } catch (err) {
+      alert('Lỗi mở lại ảnh đơn vào xưởng: ' + err.message);
+      return false;
+    }
+  };
+
+  /**
+   * Tải bộ frame đã lưu từ Kho Ảnh Sheet và mở lại trong chế độ Sprite Sheet tại Workspace.
+   *
+   * @param {Object} pack Bản ghi bộ ảnh Sheet.
+   * @returns {Promise<boolean>} True nếu nạp thành công vào Workspace.
+   */
+  const handleReopenSheetPackInWorkspace = async (pack) => {
+    if (!onLoadSpriteToWorkspace || !currentProject?.id) return false;
+    try {
+      const { file, sheetPayload } = await fetchWorkspaceSheetReopenPayload(currentProject.id, pack);
+      onLoadSpriteToWorkspace(file, null, sheetPayload);
+      return true;
+    } catch (err) {
+      alert('Lỗi mở lại bộ ảnh Sheet vào xưởng: ' + err.message);
+      return false;
+    }
+  };
+
+  /**
    * Tải ảnh sprite từ backend và chuyển vào Workspace để tiếp tục xử lý.
    * @param {Object} sprite Bản ghi sprite
    */
-  const handleOpenInWorkspace = async (sprite) => {
-    if (!onLoadSpriteToWorkspace) return;
+  const handleOpenInWorkspace = async (sprite, variant = sprite.has_processed ? 'processed' : 'raw') => {
+    if (!onLoadSpriteToWorkspace) return false;
     try {
-      const file = await fetchSpriteFile(currentProject.id, sprite, 'sprite.png');
+      const file = await fetchSpriteFile(currentProject.id, sprite, 'sprite.png', variant);
 
       // Nếu sprite này có các frame con cắt rời trong CSDL MySQL, tải kèm trọn bộ frame
       let sheetPayload = null;
-      if (sprite.frame_count > 0 || sprite.is_sheet) {
+      const useSavedFrames = variant === 'processed' || (!sprite.has_processed && sprite.status === 'sliced_pack');
+      if (useSavedFrames && (sprite.frame_count > 0 || sprite.is_sheet)) {
         try {
           const framesRes = await requestSpriteFrames(sprite.id);
           if (framesRes.ok) {
@@ -133,8 +198,10 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
       }
 
       onLoadSpriteToWorkspace(file, null, sheetPayload);
+      return true;
     } catch (err) {
       alert('Lỗi nạp ảnh vào Workspace: ' + err.message);
+      return false;
     }
   };
 
@@ -142,16 +209,18 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
    * Tải ảnh sprite từ backend và chuyển thẳng vào phòng Thử nghiệm Godot.
    * @param {Object} sprite Bản ghi sprite
    */
-  const handleOpenInGodot = async (sprite) => {
+  const handleOpenInGodot = async (sprite, variant = sprite.has_processed ? 'processed' : 'raw') => {
     if (!onTransferToGodot) {
       if (onSelectTab) onSelectTab('godot_testbed');
-      return;
+      return false;
     }
     try {
-      const file = await fetchSpriteFile(currentProject.id, sprite, 'character_sheet.png');
+      const file = await fetchSpriteFile(currentProject.id, sprite, 'character_sheet.png', variant);
       onTransferToGodot(file);
+      return true;
     } catch (err) {
       alert('Lỗi nạp ảnh vào Godot Testbed: ' + err.message);
+      return false;
     }
   };
 
@@ -166,8 +235,9 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
     try {
       const file = await fetchSpriteFile(
         currentProject.id,
-        { ...sprite, has_processed: useProcessed },
-        filename
+        sprite,
+        filename,
+        useProcessed ? 'processed' : 'raw'
       );
       const url = URL.createObjectURL(file);
       const a = document.createElement('a');
@@ -188,12 +258,14 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
    * @param {string} spriteName Tên ảnh
    */
   const handleDeleteSprite = async (spriteId, spriteName) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa ảnh "${spriteName}" khỏi cơ sở dữ liệu không?`)) {
+    if (!window.confirm(`Xoá toàn bộ bản lưu "${spriteName}", gồm ảnh gốc, ảnh đã xử lý và tất cả frame đi kèm?`)) {
       return;
     }
     try {
       const res = await requestDeleteSprite(currentProject.id, spriteId);
       if (!res.ok) throw new Error('Lỗi khi xóa ảnh');
+      const data = await res.json();
+      if (data.status !== 'success') throw new Error('Không thể xoá bản lưu.');
       setSprites((prev) => prev.filter((s) => s.id !== spriteId));
       if (selectedSprite?.id === spriteId) setSelectedSprite(null);
     } catch (err) {
@@ -201,22 +273,26 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
     }
   };
 
-  /**
-   * Xóa một bản ghi preset khỏi MySQL.
-   * @param {number} presetId Mã preset
-   * @param {string} presetName Tên preset
-   */
-  const handleDeletePreset = async (presetId, presetName) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa bản ghi "${presetName}" không?`)) {
-      return;
-    }
+  /** Xoá một ảnh trong chi tiết, đồng bộ danh sách và cửa sổ từ phản hồi máy chủ. */
+  const handleDeleteSpriteVariant = async (sprite, variant) => {
+    const label = variant === 'raw' ? 'ảnh gốc' : 'ảnh đã xử lý và các frame đi kèm';
+    const last = variant === 'raw' ? !sprite.has_processed : !sprite.has_raw;
+    const message = `Xoá ${label} của "${sprite.name}"?` +
+      (last ? ' Đây là ảnh cuối cùng, toàn bộ bản lưu sẽ được xoá.' : ' Ảnh còn lại được giữ nguyên.');
+    if (!window.confirm(message)) return false;
+    const projectId = currentProject.id;
     try {
-      const res = await requestDeletePreset(currentProject.id, presetId);
-      if (!res.ok) throw new Error('Không thể xóa bản ghi khỏi cơ sở dữ liệu.');
-      setPresets((prev) => prev.filter((p) => p.id !== presetId));
-      if (selectedPreset?.id === presetId) setSelectedPreset(null);
+      const res = await requestDeleteSpriteVariant(projectId, sprite.id, variant);
+      const data = await res.json();
+      if (!res.ok || data.status !== 'success') throw new Error(data.detail || 'Không thể xoá phiên bản ảnh.');
+      if (activeProjectId.current !== projectId) return true;
+      setSprites((prev) => data.deleted ? prev.filter((item) => item.id !== sprite.id)
+        : prev.map((item) => item.id === sprite.id ? data.sprite : item));
+      setSelectedSprite((prev) => prev?.id === sprite.id ? (data.sprite || null) : prev);
+      return true;
     } catch (err) {
-      alert(err.message || 'Lỗi khi xóa bản ghi.');
+      alert(err.message || 'Không thể xoá phiên bản ảnh.');
+      return false;
     }
   };
 
@@ -256,46 +332,5 @@ export function useProjectAssets({ currentProject, isActive, onLoadPresetToStudi
     }
   };
 
-  /**
-   * Mở xem chi tiết preset đầy đủ.
-   * @param {number} presetId Mã preset
-   */
-  const handleOpenPresetDetail = async (presetId) => {
-    try {
-      const res = await requestPresetDetail(currentProject.id, presetId);
-      if (!res.ok) throw new Error('Không thể tải thông tin chi tiết hồ sơ.');
-      const resJson = await res.json();
-      setSelectedPreset(resJson.data);
-    } catch (err) {
-      alert(err.message || 'Lỗi đọc chi tiết.');
-    }
-  };
-
-  /**
-   * Sao chép văn bản vào bộ nhớ tạm.
-   * @param {string} text Nội dung cần copy
-   * @param {'positive' | 'negative'} type Loại prompt
-   */
-  const handleCopyText = (text, type) => {
-    if (!text) return;
-    navigator.clipboard.writeText(text);
-    if (type === 'positive') {
-      setCopiedPos(true);
-      setTimeout(() => setCopiedPos(false), 2000);
-    } else {
-      setCopiedNeg(true);
-      setTimeout(() => setCopiedNeg(false), 2000);
-    }
-  };
-
-  /** Nạp đầy đủ hồ sơ trước khi chuyển sang Studio. */
-  const handleLoadPresetToStudio = async (presetId) => {
-    const res = await requestPresetDetail(currentProject.id, presetId);
-    if (res.ok) {
-      const json = await res.json();
-      onLoadPresetToStudio(json.data);
-    }
-  };
-
-  return { handleLoadPresetToStudio, presets, sprites, characters, mapData, selectedCharIds, setSelectedCharIds, handleDeploySelectedToGodot, loading, error, selectedPreset, setSelectedPreset, selectedSprite, setSelectedSprite, selectedCharacter, setSelectedCharacter, selectedMap, setSelectedMap, copiedPos, copiedNeg, fetchAllAssets, handleOpenInWorkspace, handleOpenInGodot, handleDownloadSprite, handleDeleteSprite, handleDeletePreset, handleDeleteCharacter, handleDeleteMap, handleOpenPresetDetail, handleCopyText };
+  return { sprites, singleSprites, sheetPacks, characters, mapData, selectedCharIds, setSelectedCharIds, handleDeploySelectedToGodot, loading, error, selectedSprite, setSelectedSprite, selectedCharacter, setSelectedCharacter, selectedMap, setSelectedMap, fetchAllAssets, handleOpenInWorkspace, handleReopenSingleInWorkspace, handleReopenSheetPackInWorkspace, handleOpenInGodot, handleDownloadSprite, handleDeleteSprite, handleDeleteSpriteVariant, handleDeleteCharacter, handleDeleteMap };
 }

@@ -32,11 +32,12 @@ Khi sinh ảnh từ AI, ảnh gốc đôi khi có nền ô cờ caro giả, vi�
 
 **Câu hỏi tương tự:** Ảnh và nhân vật tôi làm xong nằm ở đâu? Làm sao mở lại ảnh cũ để chỉnh tiếp?
 
-Tab **Kho tài nguyên** (Project Asset Vault) là nơi gom toàn bộ dữ liệu đã lưu của dự án hiện tại, chia thành **4 tab con**:
-1. **Hồ Sơ & Prompt AI:** Lưu các hồ sơ phân tích nhân vật và câu lệnh prompt đã lưu; cho phép xem chi tiết, sao chép prompt hoặc nạp lại vào tab **Phân tích Sprite**.
-2. **Kho Ảnh Sprite:** Lưu tất cả ảnh đơn, ảnh AI vừa tạo và các bộ Frame đã cắt từ **Xử lý ảnh**. Bạn có thể chuyển chế độ xem **Lưới** hoặc **Danh sách**, bấm xem chi tiết, tải về, mở lại trong **Xử lý ảnh** hoặc gửi thẳng sang **Thử nghiệm Godot**.
-3. **Đội Hình Godot:** Lưu các nhân vật 15 ô đã tạo trong **Thử nghiệm Godot**. Bạn có thể tích chọn nhiều nhân vật và đưa cả đội hình đó vào phòng thử nghiệm cùng lúc.
-4. **Bản Đồ Nền Game:** Lưu bức ảnh bản đồ nền đang dùng trong phòng thử nghiệm của dự án.
+Tab **Kho tài nguyên** (Project Asset Vault) là nơi gom toàn bộ dữ liệu đã lưu của dự án hiện tại, chia thành **5 tab con**:
+1. **Phiên làm việc AI:** Lưu danh sách phiên phân tích và tạo ảnh AI theo dự án (giữ ảnh tham chiếu, số đo, prompt đã lưu và các ảnh kết quả để mở lại chỉnh sửa).
+2. **Kho Ảnh Tạo:** Lưu ảnh gốc, ảnh đã hậu xử lý và bộ frame từ **Tạo ảnh AI** hoặc ảnh tham chiếu. Bạn có thể chuyển chế độ xem **Lưới** hoặc **Danh sách**, bấm xem chi tiết, tải về, mở lại trong **Xử lý ảnh** hoặc gửi thẳng sang **Thử nghiệm Godot**.
+3. **Kho Ảnh Xử Lý:** Lưu tách biệt **Kho Ảnh Đơn** và **Kho Ảnh Sheet** đã xử lý/cắt rời từ tab **Xử lý ảnh**.
+4. **Đội Hình Godot:** Lưu các nhân vật đã ghép trong **Thử nghiệm Godot**. Bạn có thể tích chọn nhiều nhân vật và đưa cả đội hình đó vào phòng thử nghiệm cùng lúc.
+5. **Bản Đồ Nền Game:** Lưu bức ảnh bản đồ nền đang dùng trong phòng thử nghiệm của dự án.
 
 *Mẹo:* Nếu vừa lưu dữ liệu mới mà chưa thấy hiện, hãy bấm nút **Làm mới Vault** ở góc trên bên phải tab **Kho tài nguyên**.
 
@@ -63,7 +64,7 @@ Cách điều khiển nhân vật đang được chọn:
 
 Trong tab **Thử nghiệm Godot**, bạn có nhiều cách đưa nhân vật vào thử:
 - **Chuyển trực tiếp từ tab khác:** Bấm nút gửi sang Godot từ kết quả của tab **Tạo ảnh AI** hoặc từ mục **Kho ảnh Sprite / Đội hình Godot** trong **Kho tài nguyên**.
-- **Chọn từ Kho tài nguyên ngay trong Testbed:** Mở hộp thoại chọn Sprite Sheet hoặc Bộ Frame đã lưu trong dự án.
+- **Chọn từ Kho tài nguyên ngay trong Testbed:** Mở hộp thoại chọn tài nguyên từ **2 nguồn**: **Kho Ảnh Tạo AI** (cho chọn phiên bản ảnh gốc hoặc ảnh đã xử lý nếu tồn tại) và **Kho Ảnh Sheet** (nạp trực tiếp các frame rời theo đúng thứ tự khi khớp cấu hình 5 frame 1 hướng hoặc 15 frame 3 hướng, không ghép lại Sheet hay tự resize).
 - **Ghép từng ô bằng Khung 15 ô mẫu (Slot Template):** Bấm **Thêm nhân vật** để mở bảng 15 ô có nhãn rõ ràng (`idle_down`, `walk_down_0`... đến `walk_up_3`). Bạn có thể kéo thả từng ảnh lẻ vào đúng ô, nạp hàng loạt để hệ thống tự gán, đổi chỗ hai ô, đổi chỗ cả hàng, dịch chuyển thứ tự trong hàng hoặc xóa hàng rồi xem trước hoạt họa 3 hướng ngay trong hộp thoại trước khi xác nhận.
 
 ### Các nút hiển thị hỗ trợ và bản đồ nền trong Thử nghiệm Godot có tác dụng gì?
@@ -71,7 +72,7 @@ Trong tab **Thử nghiệm Godot**, bạn có nhiều cách đưa nhân vật v�
 **Câu hỏi tương tự:** Đường màu xanh mặt đất (Ground Y) là gì? Làm sao đổi nền bản đồ game? Phóng to nhân vật thế nào?
 
 Phòng thử nghiệm cung cấp các công cụ kiểm tra trực quan:
-- **Bản đồ nền (Map):** Bạn có thể tải ảnh phong cảnh/bản đồ của game lên làm nền (hệ thống tự lưu theo dự án) để kiểm tra nhân vật có hợp màu và tỷ lệ với bối cảnh hay không.
+- **Bản đồ nền (Map):** Bấm **Tải Map nền** để chọn **Nhập từ máy** hoặc **Nhập từ kho** (lấy bản đồ đã lưu trong Kho Map dự án), sau đó bấm **Lưu Map** khi muốn lưu cố định bản đồ hiện tại vào cơ sở dữ liệu dự án.
 - **Đường mặt đất (`Ground Y`):** Điều chỉnh mốc giới hạn độ cao mặt đất nơi nhân vật di chuyển và bật/tắt đường kẻ mặt đất.
 - **Lớp kiểm tra (Debug):** Bật/tắt khung va chạm (**Collision**), điểm neo chân (**Origin**), đường gióng (**Guidelines**), lưới sàn (**Floor Grid**) và chỉnh mức phóng to pixel (**Zoom**), tốc độ chạy (**Speed**), tốc độ khung hình (**FPS**) hoặc độ phóng đại (**Scale**) cho từng nhân vật.
 
@@ -88,5 +89,7 @@ Trong tab **Thử nghiệm Godot**, chọn nhân vật bạn muốn xuất và b
 - Tệp tài nguyên hoạt họa **`SpriteFrames` (`.tres`)** đã khai báo sẵn các chuỗi hoạt họa theo hướng.
 - Tệp màn cảnh nhân vật (**`.tscn`**) cấu hình sẵn nút `CharacterBody2D`.
 - Tệp mã điều khiển di chuyển cơ bản (**`.gd`** — GDScript).
+
+*Lưu ý:* Với nhân vật được nhập trực tiếp từ các frame rời trong **Kho Ảnh Sheet** (không có sheet tổng đi kèm), nút xuất ZIP hiện được tạm khóa kèm thông báo trên giao diện; bạn vẫn chạy thử và lưu nhân vật bình thường.
 
 *Cách sử dụng trong Godot 4:* Chỉ cần giải nén toàn bộ nội dung tệp `.zip` vào thư mục dự án (`res://`) của Godot Engine 4, mở tệp `.tscn` là có thể chạy thử nhân vật di chuyển 4 hướng ngay mà không cần tự cắt frame lại.

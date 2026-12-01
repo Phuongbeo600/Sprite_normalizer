@@ -125,27 +125,28 @@ class OpenAiProvider(BaseAiProvider):
         clean_base = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
         headers = {
             "Authorization": f"Bearer {clean_key}",#Xin quyền truy cập open ai bằng key
-            "Content-Type": "application/json"#Loại thông tin sẽ gửi lên
         }
-        url = f"{clean_base}/chat/completions"
         target_model = (model or self._models_for_base(clean_base)[0]).strip()#Chọn models
-        payload = {"model": target_model, "messages": [{"role": "user", "content": "ping"}]}
-        if target_model == self.DEFAULT_MODEL:
-            payload.update(reasoning_effort="none", max_completion_tokens=8)#reasoning_effort là tham số dành riêng cho gpt-6, tắt suy nghĩ sâu trả lời ngay lập tức để kiểm tra kết nối không tốn token mấy
-        else:
-            payload["max_tokens"] = 5#các model cũ 
+        # Tra cứu metadata model (0 token), hỗ trợ kiểm tra cả model tạo ảnh lẫn model chat
+        url = f"{clean_base}/models/{target_model}"
 
         try:
-            resp = requests.post(url, json=payload, headers=headers, timeout=12)#Chưa gửi promt, chỉ gửi ping để test kết nối
+            resp = requests.get(url, headers=headers, timeout=12)
             if resp.status_code == 200:
-                return True, f"Kết nối thành công! Khóa OpenAI ChatGPT hoạt động hoàn hảo với mô hình {target_model}."
+                return True, f"200 OK — API Key hợp lệ và mô hình '{target_model}' sẵn sàng sử dụng (0 token)."
+            if resp.status_code == 401:
+                return False, "401 Unauthorized — API Key không hợp lệ, đã hết hạn hoặc bị thu hồi."
+            if resp.status_code == 403:
+                return False, "403 Forbidden — API Key bị hạn chế quyền hoặc tài khoản chưa bật thanh toán."
+            if resp.status_code == 404:
+                return False, f"404 Not Found — API Key hợp lệ nhưng tên mô hình '{target_model}' không tồn tại hoặc tài khoản chưa được cấp quyền dùng."
 
             try:
                 self._parse_and_raise_error(resp, target_model, clean_key)
             except AiProviderError as ape:
                 return False, ape.message
 
-            return False, f"OpenAI ChatGPT báo lỗi ({resp.status_code}): {resp.text[:120]}"
+            return False, f"OpenAI báo lỗi ({resp.status_code}): {resp.text[:120]}"
         except requests.RequestException as e:
             err_msg = str(e).replace(clean_key, "[REDACTED_API_KEY]")
             return False, f"Không thể kết nối máy chủ OpenAI ({clean_base}): {err_msg}"

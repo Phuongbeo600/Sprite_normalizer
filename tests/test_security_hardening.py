@@ -88,8 +88,7 @@ class TestSecurityHardening(unittest.TestCase):
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 api_provider VARCHAR(50) DEFAULT 'gemini',
                 gemini_api_key TEXT NULL,
-                openai_api_key TEXT NULL,
-                openai_base_url VARCHAR(255) DEFAULT 'https://api.openai.com/v1'
+                openai_api_key TEXT NULL
             );
         """))
         self.db.commit()

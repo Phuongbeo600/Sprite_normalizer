@@ -5,8 +5,8 @@
 // Không có phụ thuộc bên ngoài.
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN
-// API xử lý và lưu sheet cùng mã hóa lưới thủ công.
-import { processImage, batchResizeSheetFrames, saveSlicedPackToVault } from './workspaceApi';
+// API xử lý và lưu bộ frame vào Kho Ảnh Sheet cùng mã hóa lưới thủ công.
+import { processImage, batchResizeSheetFrames, saveSheetPackToWorkspaceVault } from './workspaceApi';
 import { gridRequestFields } from './sheetGrid';
 
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH
@@ -168,42 +168,50 @@ export function createSheetOperations({
 
 
   /**
-   * Lưu trọn gói Sprite Sheet và toàn bộ các frame cắt rời vào một Thư mục trong Kho tài nguyên MySQL.
-   * Hỗ trợ lưu bộ frame đã ép kích thước (Nearest Neighbor) nếu người dùng đã thực hiện ép hàng loạt.
+   * Lưu các frame cắt rời vào Kho Ảnh Sheet (`workspace_sheet_packs` & `workspace_sheet_frames`).
+   * Hỗ trợ giữ nguyên các frame đã ép kích thước hoặc chỉnh sửa pixel mà không lưu ảnh Sheet gốc.
+   *
+   * @param {string} [validatedName] Tên bộ ảnh Sheet đã chuẩn hóa từ hộp thoại.
    */
-  async function handleConfirmSavePack() {
+  async function handleConfirmSavePack(validatedName) {
     if (!currentProject?.id) {
       setSavePackStatus({ success: false, message: 'Vui lòng chọn hoặc mở một dự án trước khi lưu.' });
       return;
     }
-    if (!source?.file || !sheet) return;
+    if (!sheet?.frames?.length) return;
+
+    const cleanName = (typeof validatedName === 'string' ? validatedName : packFolderName).trim();
+    if (!cleanName) return;
 
     setSavingPack(true);
     setSavePackStatus({ success: false, message: '' });
 
     try {
-      const res = await saveSlicedPackToVault({
-        file: source.file,
+      const res = await saveSheetPackToWorkspaceVault({
+        frames: sheet.frames,
         projectId: currentProject.id,
-        folderName: packFolderName.trim() || 'Mặc định',
+        name: cleanName,
+        folderName: cleanName,
         rows: sheet.rows,
         columns: sheet.columns,
         autoAnchor: autoAnchor,
         fps: fps || 6,
         targetWidth: batchResizedSize?.width || null,
         targetHeight: batchResizedSize?.height || null,
-        cuts: sheet.cuts || null,
       });
 
       setSavePackStatus({
         success: true,
-        message: `Đã lưu thành công ${res.frame_count} frame (${batchResizedSize ? 'đã ép ' + batchResizedSize.width + '×' + batchResizedSize.height + ' px' : 'kích thước gốc'}) vào thư mục "${res.folder_name}"!`
+        message: res.message || `Đã lưu thành công ${res.frame_count} frame vào Kho Ảnh Sheet!`
       });
+      window.dispatchEvent(
+        new CustomEvent('sprite:sheet-saved', { detail: { projectId: currentProject.id, item: res } })
+      );
       setTimeout(() => {
         setShowSavePackModal(false);
-      }, 1600);
+      }, 1300);
     } catch (err) {
-      setSavePackStatus({ success: false, message: err.message || 'Lỗi khi lưu bộ frame.' });
+      setSavePackStatus({ success: false, message: err.message || 'Lỗi khi lưu bộ frame vào Kho Ảnh Sheet.' });
     } finally {
       setSavingPack(false);
     }

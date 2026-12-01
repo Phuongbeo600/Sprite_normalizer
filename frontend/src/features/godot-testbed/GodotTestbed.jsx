@@ -27,27 +27,29 @@ import {
   ArrowRight,
   Pencil,
   RefreshCw,
-  Archive
+  Archive,
+  Save
 } from 'lucide-react';
 
 // ========================================================
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Dữ liệu)
 // ========================================================
 // Mẫu ô dùng để sắp xếp khung ảnh theo hướng.
-import { SLOT_DEFINITIONS_3_ROWS } from './slotDefinitions';
+import { saveCharacterSheet, restoreCharacterSheet } from './characterPersistence';
 // Các hàm tạo, ghép và cắt sprite sheet trên canvas.
-import { createDemoSpriteSheet, stitchSlotsToSheet, extractSlotsFromSheet } from './spriteSheets';
+import { createDemoSpriteSheet } from './spriteSheets';
 // Hàm dựng cửa sổ ghép ảnh và canvas xem trước.
 import { renderSlotTemplateDialog } from './renderSlotTemplateDialog';
 // Mô phỏng, vẽ canvas và phiên chỉnh sửa ô có trách nhiệm độc lập.
 import { advanceTestbedSimulation, createRosterState } from './testbedSimulation';
 import { drawTestbedCanvas } from './testbedCanvas';
 import { useSlotTemplateEditor } from './useSlotTemplateEditor';
-// Hộp thoại chọn Sprite Sheet hoặc Bộ Frame từ Kho tài nguyên MySQL.
+// Hộp thoại chọn tài nguyên từ Kho tài nguyên MySQL.
 import VaultAssetPickerModal from './VaultAssetPickerModal';
+import MapVaultPickerModal from './MapVaultPickerModal';
 
 // Giao tiếp API tách khỏi trạng thái và giao diện.
-import { exportGodotArchive, createTestbedCharacter, deleteTestbedCharacter, deleteTestbedMap, loadTestbedCharacters, loadTestbedMap, saveTestbedGroundY, saveTestbedMap, updateTestbedCharacter } from './testbedApi';
+import { exportGodotArchive, deleteTestbedCharacter, loadTestbedCharacters, loadTestbedMap, saveTestbedMap } from './testbedApi';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -79,6 +81,8 @@ export default function GodotTestbed({
   const [mapFileName, setMapFileName] = useState('');
   const [groundY, setGroundY] = useState(540);
   const [showGroundLine, setShowGroundLine] = useState(true);
+  const [hasMapUnsavedChanges, setHasMapUnsavedChanges] = useState(false);
+  const [savingMap, setSavingMap] = useState(false);
 
   // ========================================================
   // TRẠNG THÁI ĐỘI HÌNH NHÂN VẬT (CHARACTER ROSTER)
@@ -86,9 +90,13 @@ export default function GodotTestbed({
   const [characters, setCharacters] = useState([]);
   const [activeCharIdx, setActiveCharIdx] = useState(0);
 
-  // Menu thả xuống của nút "Thêm Nhân Vật"
+  // Menu thả xuống của nút "Thêm Nhân Vật" và "Tải Map nền"
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [mapMenuOpen, setMapMenuOpen] = useState(false);
+  const [showMapVaultModal, setShowMapVaultModal] = useState(false);
   const dropdownRef = useRef(null);
+  const mapDropdownRef = useRef(null);
+  const mapFileInputRef = useRef(null);
 
   // ========================================================
   // TRẠNG THÁI MODAL KHUNG Ô CHỌN / CHỈNH SỬA ẢNH (SLOT TEMPLATE)
@@ -100,9 +108,11 @@ export default function GodotTestbed({
   const [showFloorGrid, setShowFloorGrid] = useState(false);
   const [pixelZoom, setPixelZoom] = useState(2);
 
-  // Trạng thái xuất file
+  // Trạng thái xuất file & lưu nhân vật thủ công
   const [exporting, setExporting] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
+  const [savingCharId, setSavingCharId] = useState(null);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   // Trạng thái Modal chọn Sprite Sheet / Frame từ Kho tài nguyên MySQL
@@ -149,13 +159,16 @@ export default function GodotTestbed({
     handleShiftRow,
     handleBatchAutoAssignSlots,
     handleConfirmSlotTemplate
-  } = useSlotTemplateEditor({characters, setCharacters, setActiveCharIdx, currentProject, groundY, rosterStateRef, setAddMenuOpen, setErrorMsg});
+  } = useSlotTemplateEditor({characters, setCharacters, setActiveCharIdx, groundY, rosterStateRef, setAddMenuOpen, setErrorMsg});
 
   // Đóng dropdown khi nhấp chuột ra ngoài
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setAddMenuOpen(false);
+      }
+      if (mapDropdownRef.current && !mapDropdownRef.current.contains(e.target)) {
+        setMapMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -192,7 +205,8 @@ export default function GodotTestbed({
         cellWidth: 32,
         cellHeight: 48,
         scale: 1.0,
-        isCustom: false
+        isCustom: false,
+        hasUnsavedChanges: true
       };
 
       loadedChars.push(charObj);
@@ -223,6 +237,7 @@ export default function GodotTestbed({
             setMapFileName(data.name || 'map_background.png');
             if (data.ground_y) setGroundY(data.ground_y);
             if (data.show_ground_line !== undefined) setShowGroundLine(data.show_ground_line);
+            setHasMapUnsavedChanges(false);
           };
           img.src = data.map_image_base64;
         }
@@ -232,7 +247,7 @@ export default function GodotTestbed({
     // 2. Tự động tải danh sách nhân vật & 15 ô frame từ MySQL (testbed_characters, testbed_character_frames)
     loadTestbedCharacters(projectId)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+      .then(async (data) => {
         if (data && data.characters && data.characters.length > 0) {
           // Lọc danh sách theo nhân vật được chọn từ Kho tài nguyên (nếu có yêu cầu chọn lọc)
           let targetChars = data.characters;
@@ -243,56 +258,11 @@ export default function GodotTestbed({
             }
           }
 
-          const loaded = [];
-          rosterStateRef.current = [];
-
-          targetChars.forEach((charDb, idx) => {
-            const slotsObj = {};
-            const slotKeys = Object.keys(charDb.slots_data || {});
-
-            // Khôi phục các ô ảnh frame từ dữ liệu Base64
-            slotKeys.forEach((key) => {
-              const dataUrl = charDb.slots_data[key];
-              if (dataUrl) {
-                const fImg = new Image();
-                fImg.src = dataUrl;
-                slotsObj[key] = {
-                  img: fImg,
-                  url: dataUrl,
-                  name: `${key}.png`
-                };
-              }
-            });
-
-            // Tự động ghép nối các ô slot thành tấm Sprite Sheet chuẩn
-            const stitched = stitchSlotsToSheet(slotsObj, true, true);
-            let sheetImg = new Image();
-            if (stitched) {
-              sheetImg.src = stitched.dataUrl;
-            }
-
-            loaded.push({
-              id: `char_db_${charDb.id}`,
-              dbId: charDb.id,
-              name: charDb.name,
-              icon: '🦸‍♂️',
-              sheetImage: sheetImg,
-              sheetUrl: stitched ? stitched.dataUrl : '',
-              sheetFileName: `${charDb.name.toLowerCase()}_sheet.png`,
-              rows: stitched ? stitched.rows : 3,
-              columns: stitched ? stitched.columns : 5,
-              fps: charDb.fps || 8,
-              moveSpeed: charDb.move_speed || 140,
-              cellWidth: stitched ? stitched.cellW : 32,
-              cellHeight: stitched ? stitched.cellH : 48,
-              scale: charDb.scale || 1.0,
-              isCustom: true,
-              slotsData: slotsObj,
-              slotMode: '3_rows'
-            });
-
-            rosterStateRef.current.push(createRosterState(charDb.pos_x || (160 + idx * 100), groundY));
-          });
+          // Khôi phục các ô ảnh frame từ dữ liệu Base64
+          // Tự động ghép nối các ô slot thành tấm Sprite Sheet chuẩn
+          const loaded = await Promise.all(targetChars.map(restoreCharacterSheet));
+          rosterStateRef.current = targetChars.map((charDb, idx) =>
+            createRosterState(charDb.pos_x ?? (160 + idx * 100), groundY));
 
           if (loaded.length > 0) {
             setCharacters(loaded);
@@ -312,20 +282,41 @@ export default function GodotTestbed({
     }
   }, [groundY]);
 
-  // Tự động lưu độ cao sàn mặt đất groundY vào MySQL (có debounce 400ms để tối ưu hiệu năng)
-  useEffect(() => {
-    if (!currentProject?.id) return;
-    const timer = setTimeout(() => {
-      saveTestbedGroundY({
-          project_id: currentProject.id,
-          ground_y: groundY
-        }).catch((err) => console.error('Lỗi khi cập nhật ground_y vào MySQL:', err));
-    }, 400);
+  /**
+   * Lưu thủ công nhân vật đang chọn (thông số và 15 ô ảnh) vào dự án khi người dùng bấm nút Lưu.
+   * @param {Object} character Nhân vật đang chọn.
+   * @param {number} index Vị trí trong đội hình.
+   * @returns {Promise<void>}
+   */
+  const handleSaveCharacter = async (character, index) => {
+    if (!currentProject?.id || !character || savingCharId) return;
+    setSavingCharId(character.id);
+    setErrorMsg('');
+    setSaveSuccessMsg('');
+    try {
+      const saved = await saveCharacterSheet(character, {
+        projectId: currentProject.id,
+        posX: rosterStateRef.current[index]?.x ?? 260,
+        orderIndex: index
+      });
+      setCharacters((prev) => prev.map((item) => item.id === character.id
+        ? {
+            ...item,
+            name: saved.name,
+            dbId: saved.dbId,
+            hasUnsavedChanges: false,
+            ...(item.sheetImage === character.sheetImage ? { slotsData: saved.slotsData } : {})
+          }
+        : item));
+      setSaveSuccessMsg(`Đã lưu nhân vật "${saved.name}" vào dự án.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Không thể lưu ảnh nhân vật vào dự án.');
+    } finally {
+      setSavingCharId(null);
+    }
+  };
 
-    return () => clearTimeout(timer);
-  }, [groundY, currentProject?.id]);
-
-  // Tự động nạp nhân vật mới khi có tệp được chuyển từ Tạo ảnh AI
+  // Tự động nạp nhân vật mới lên sàn diễn khi có tệp được chuyển từ Tạo ảnh AI (chỉ lưu khi người dùng bấm nút Lưu)
   useEffect(() => {
     if (!incomingFile) return;
     const url = URL.createObjectURL(incomingFile);
@@ -352,7 +343,8 @@ export default function GodotTestbed({
         cellWidth: cWidth > 0 ? cWidth : 64,
         cellHeight: cHeight > 0 ? cHeight : 64,
         scale: 1.0,
-        isCustom: true
+        isCustom: true,
+        hasUnsavedChanges: true
       };
 
       const newX = 160 + characters.length * 90;
@@ -361,11 +353,12 @@ export default function GodotTestbed({
       setCharacters((prev) => [...prev, newChar]);
       setActiveCharIdx(characters.length);
       setErrorMsg('');
+      setSaveSuccessMsg('');
     };
     img.src = url;
   }, [incomingFile]);
 
-  // Xử lý nạp bản đồ nền và lưu trực tiếp vào MySQL (testbed_maps)
+  // Xử lý nạp bản đồ nền tạm vào sân khấu (chỉ lưu vào CSDL và Kho Map khi người dùng bấm Lưu Map)
   const handleUploadMap = (event) => {
     const file = event.target.files[0];
     event.target.value = '';
@@ -383,18 +376,9 @@ export default function GodotTestbed({
         setMapImage(img);
         setMapUrl(dataUrl);
         setMapFileName(file.name);
+        setHasMapUnsavedChanges(true);
         setErrorMsg('');
-
-        // Tự động lưu bản đồ nền thật dạng MEDIUMBLOB vào MySQL
-        if (currentProject?.id) {
-          saveTestbedMap({
-              project_id: currentProject.id,
-              name: file.name,
-              map_image_base64: dataUrl,
-              ground_y: groundY,
-              show_ground_line: showGroundLine
-            }).catch((err) => console.error('Lỗi khi lưu bản đồ vào MySQL:', err));
-        }
+        setSaveSuccessMsg('');
       };
       img.onerror = () => {
         setErrorMsg('Không đọc được tệp ảnh Map nền. Vui lòng chọn tệp PNG hoặc JPEG hợp lệ.');
@@ -404,7 +388,64 @@ export default function GodotTestbed({
     reader.readAsDataURL(file);
   };
 
-  // Xóa bản đồ nền và đồng bộ xóa khỏi MySQL
+  /**
+   * Lưu thủ công bản đồ nền hiện tại và độ cao mặt đất vào CSDL (`testbed_maps`) và Kho Map.
+   * @returns {Promise<void>}
+   */
+  const handleSaveMap = async () => {
+    if (!currentProject?.id || !mapUrl || savingMap) return;
+    setSavingMap(true);
+    setErrorMsg('');
+    setSaveSuccessMsg('');
+    try {
+      const cleanMapName = (mapFileName || '').trim() || 'map_background.png';
+      const res = await saveTestbedMap({
+        project_id: currentProject.id,
+        name: cleanMapName,
+        map_image_base64: mapUrl,
+        ground_y: groundY,
+        show_ground_line: showGroundLine,
+      });
+      if (!res.ok) {
+        const errPayload = await res.json().catch(() => null);
+        throw new Error(errPayload?.detail || 'Không thể lưu bản đồ nền vào dự án.');
+      }
+      setHasMapUnsavedChanges(false);
+      setSaveSuccessMsg(`Đã lưu bản đồ "${cleanMapName}" vào dự án và Kho Map.`);
+      window.dispatchEvent(
+        new CustomEvent('sprite:map-saved', { detail: { projectId: currentProject.id } })
+      );
+    } catch (err) {
+      setErrorMsg(err.message || 'Lỗi khi lưu bản đồ nền.');
+    } finally {
+      setSavingMap(false);
+    }
+  };
+
+  // Nạp lại bản đồ nền từ Kho Map của dự án
+  const handleSelectMapFromVault = (mapRecord) => {
+    if (!mapRecord?.map_image_base64) return;
+    if (mapUrl && !mapUrl.startsWith('data:')) {
+      URL.revokeObjectURL(mapUrl);
+    }
+    const img = new Image();
+    img.onload = () => {
+      setMapImage(img);
+      setMapUrl(mapRecord.map_image_base64);
+      setMapFileName(mapRecord.name || 'map_background.png');
+      if (mapRecord.ground_y) setGroundY(mapRecord.ground_y);
+      if (mapRecord.show_ground_line !== undefined) setShowGroundLine(mapRecord.show_ground_line);
+      setHasMapUnsavedChanges(false);
+      setErrorMsg('');
+      setSaveSuccessMsg(`Đã nạp bản đồ "${mapRecord.name}" từ Kho Map.`);
+    };
+    img.onerror = () => {
+      setErrorMsg('Không thể giải mã ảnh bản đồ từ Kho.');
+    };
+    img.src = mapRecord.map_image_base64;
+  };
+
+  // Quay lại cảnh đêm trăng mặc định trên sân khấu (không xóa bản đồ đã lưu trong Kho Map)
   const handleResetMap = () => {
     if (mapUrl && !mapUrl.startsWith('data:')) {
       URL.revokeObjectURL(mapUrl);
@@ -412,11 +453,7 @@ export default function GodotTestbed({
     setMapImage(null);
     setMapUrl('');
     setMapFileName('');
-
-    // Xóa bản đồ nền khỏi MySQL nếu đang mở dự án
-    if (currentProject?.id) {
-      deleteTestbedMap(currentProject.id).catch((err) => console.error('Lỗi khi xóa bản đồ khỏi MySQL:', err));
-    }
+    setHasMapUnsavedChanges(false);
   };
 
   // CHỨC NĂNG 1: THÊM NHÂN VẬT TỪ SPRITE SHEET GỘP
@@ -449,43 +486,18 @@ export default function GodotTestbed({
         cellWidth: cWidth > 0 ? cWidth : 64,
         cellHeight: cHeight > 0 ? cHeight : 64,
         scale: 1.0,
-        isCustom: true
+        isCustom: true,
+        hasUnsavedChanges: true
       };
 
       const newX = 160 + characters.length * 90;
       rosterStateRef.current.push(createRosterState(Math.min(1150, newX), groundY));
 
-      // Tự động trích xuất các ô frame từ Sheet và lưu vĩnh viễn vào MySQL
-      if (currentProject?.id) {
-        // 1. Lưu bản ghi nhân vật đa khung hình vào testbed_characters
-        const extracted = extractSlotsFromSheet(newChar);
-        const slotsPayload = {};
-        Object.entries(extracted).forEach(([k, v]) => {
-          if (v && v.url) slotsPayload[k] = v.url;
-        });
-
-        createTestbedCharacter({
-            project_id: currentProject.id,
-            name: newChar.name,
-            scale: 1.0,
-            pos_x: Math.min(1150, newX),
-            fps: 8,
-            move_speed: 130,
-            slots_data: slotsPayload
-          })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data && data.id) {
-              newChar.dbId = data.id;
-            }
-          })
-          .catch((err) => console.error('Lỗi khi lưu nhân vật từ Sheet vào MySQL:', err));
-      }
-
       const updated = [...characters, newChar];
       setCharacters(updated);
       setActiveCharIdx(updated.length - 1);
       setErrorMsg('');
+      setSaveSuccessMsg('');
     };
     img.onerror = () => {
       setErrorMsg('Không thể đọc Sprite Sheet. Vui lòng kiểm tra lại định dạng tệp ảnh.');
@@ -502,21 +514,21 @@ export default function GodotTestbed({
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
-      setCharacters((prev) => prev.map((charObj, idx) => {
-        if (idx !== charIdx) return charObj;
-        const cWidth = Math.floor(img.naturalWidth / charObj.columns);
-        const cHeight = Math.floor(img.naturalHeight / charObj.rows);
-        return {
-          ...charObj,
-          sheetImage: img,
-          sheetUrl: url,
-          sheetFileName: file.name,
-          cellWidth: cWidth > 0 ? cWidth : 64,
-          cellHeight: cHeight > 0 ? cHeight : 64,
-          slotsData: {} // Xóa slotsData cũ nếu nạp đè bằng file Sheet hoàn toàn mới
-        };
-      }));
+      const charObj = characters[charIdx];
+      if (!charObj) return;
+      const cWidth = Math.floor(img.naturalWidth / charObj.columns);
+      const cHeight = Math.floor(img.naturalHeight / charObj.rows);
+      const updated = {
+        ...charObj, sheetImage: img, sheetUrl: url, sheetFileName: file.name,
+        isDirectFramesOnly: false,
+        cellWidth: cWidth > 0 ? cWidth : 64,
+        cellHeight: cHeight > 0 ? cHeight : 64,
+        slotsData: {}, // Xóa slotsData cũ nếu nạp đè bằng file Sheet hoàn toàn mới
+        hasUnsavedChanges: true
+      };
+      setCharacters((prev) => prev.map((item) => item.id === updated.id ? updated : item));
       setErrorMsg('');
+      setSaveSuccessMsg('');
     };
     img.onerror = () => {
       setErrorMsg('Không đọc được tệp ảnh thay thế.');
@@ -524,9 +536,66 @@ export default function GodotTestbed({
     img.src = url;
   };
 
-  // Xử lý nạp Sprite Sheet / Bộ frame từ Kho tài nguyên MySQL
+  // Xử lý nạp tài nguyên từ Kho Ảnh Tạo AI hoặc Kho Ảnh Sheet
   const handleSelectVaultAsset = (assetData) => {
-    if (!assetData || !assetData.sheetUrl) return;
+    if (!assetData) return;
+
+    if (assetData.sourceType === 'sheet_pack') {
+      const charName = (assetData.pack?.name || 'Hero')
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[-_]/g, ' ');
+      const nextFps = assetData.metadata?.fps || 8;
+
+      if (vaultPickerTargetCharIdx !== null && characters[vaultPickerTargetCharIdx]) {
+        const target = characters[vaultPickerTargetCharIdx];
+        const updated = {
+          ...target,
+          sheetImage: null,
+          sheetUrl: null,
+          sheetFileName: null,
+          isDirectFramesOnly: true,
+          rows: assetData.rows,
+          columns: assetData.columns,
+          cellWidth: assetData.cellWidth || 32,
+          cellHeight: assetData.cellHeight || 48,
+          slotsData: assetData.slotsData,
+          slotMode: assetData.slotMode,
+          hasUnsavedChanges: true,
+        };
+        setCharacters((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      } else {
+        const newId = `char_sheet_vault_${Date.now()}`;
+        const newChar = {
+          id: newId,
+          name: charName.charAt(0).toUpperCase() + charName.slice(1),
+          icon: '🎞️',
+          sheetImage: null,
+          sheetUrl: null,
+          sheetFileName: null,
+          isDirectFramesOnly: true,
+          rows: assetData.rows,
+          columns: assetData.columns,
+          fps: nextFps,
+          moveSpeed: 130,
+          cellWidth: assetData.cellWidth || 32,
+          cellHeight: assetData.cellHeight || 48,
+          scale: 1.0,
+          isCustom: true,
+          slotsData: assetData.slotsData,
+          slotMode: assetData.slotMode,
+          hasUnsavedChanges: true,
+        };
+        const newX = 160 + characters.length * 90;
+        rosterStateRef.current.push(createRosterState(Math.min(1150, newX), groundY));
+        setCharacters((prev) => [...prev, newChar]);
+        setActiveCharIdx(characters.length);
+      }
+      setErrorMsg('');
+      setSaveSuccessMsg('');
+      return;
+    }
+
+    if (!assetData.sheetUrl) return;
 
     const img = new Image();
     img.onload = () => {
@@ -534,58 +603,27 @@ export default function GodotTestbed({
       const defCols = assetData.columns || 5;
       const cWidth = assetData.targetWidth || Math.floor(img.naturalWidth / defCols);
       const cHeight = assetData.targetHeight || Math.floor(img.naturalHeight / defRows);
-      const charName = (assetData.sprite?.folder_name || assetData.sprite?.name || 'Hero')
+      const charName = (assetData.sprite?.name || assetData.sprite?.folder_name || 'Hero')
         .replace(/\.[^/.]+$/, '')
         .replace(/[-_]/g, ' ');
 
-      // Chuẩn bị slotsData nếu tài nguyên có danh sách frame con
-      const slotsObj = {};
-      if (assetData.frames && assetData.frames.length > 0) {
-        SLOT_DEFINITIONS_3_ROWS.forEach((slotDef, i) => {
-          const f = assetData.frames[i];
-          if (f) {
-            const fImg = new Image();
-            fImg.src = f.image_url;
-            slotsObj[slotDef.id] = {
-              img: fImg,
-              url: f.image_url,
-              name: f.frame_name || `${slotDef.id}.png`,
-            };
-          }
-        });
-      }
-
       if (vaultPickerTargetCharIdx !== null && characters[vaultPickerTargetCharIdx]) {
-        // TRƯỜNG HỢP 1: THAY THẾ KHUNG CHO NHÂN VẬT ĐANG CHỌN
-        setCharacters((prev) =>
-          prev.map((c, idx) => {
-            if (idx !== vaultPickerTargetCharIdx) return c;
-            const updated = {
-              ...c,
-              sheetImage: img,
-              sheetUrl: assetData.sheetUrl,
-              sheetFileName: assetData.sprite?.name || `${charName}_sheet.png`,
-              rows: defRows,
-              columns: defCols,
-              cellWidth: cWidth > 0 ? cWidth : 32,
-              cellHeight: cHeight > 0 ? cHeight : 48,
-              slotsData: Object.keys(slotsObj).length > 0 ? slotsObj : c.slotsData,
-            };
-
-            // Đồng bộ cập nhật lên MySQL nếu nhân vật đã có dbId
-            if (currentProject?.id && updated.dbId) {
-              updateTestbedCharacter(updated.dbId, currentProject.id, {
-                  name: updated.name,
-                  scale: updated.scale || 1.0,
-                  fps: updated.fps || 8,
-                  move_speed: updated.moveSpeed || 140,
-                }).catch(() => {});
-            }
-            return updated;
-          })
-        );
+        const c = characters[vaultPickerTargetCharIdx];
+        const updated = {
+          ...c,
+          sheetImage: img,
+          sheetUrl: assetData.sheetUrl,
+          sheetFileName: assetData.sprite?.name || `${charName}_sheet.png`,
+          isDirectFramesOnly: false,
+          rows: defRows,
+          columns: defCols,
+          cellWidth: cWidth > 0 ? cWidth : 32,
+          cellHeight: cHeight > 0 ? cHeight : 48,
+          slotsData: {},
+          hasUnsavedChanges: true,
+        };
+        setCharacters((prev) => prev.map((item) => item.id === updated.id ? updated : item));
       } else {
-        // TRƯỜNG HỢP 2: TẠO NHÂN VẬT MỚI TỪ KHO
         const newId = `char_vault_${Date.now()}`;
         const newChar = {
           id: newId,
@@ -594,6 +632,7 @@ export default function GodotTestbed({
           sheetImage: img,
           sheetUrl: assetData.sheetUrl,
           sheetFileName: assetData.sprite?.name || `${charName}_sheet.png`,
+          isDirectFramesOnly: false,
           rows: defRows,
           columns: defCols,
           fps: assetData.metadata?.fps || 8,
@@ -602,8 +641,9 @@ export default function GodotTestbed({
           cellHeight: cHeight > 0 ? cHeight : 48,
           scale: 1.0,
           isCustom: true,
-          slotsData: slotsObj,
+          slotsData: {},
           slotMode: '3_rows',
+          hasUnsavedChanges: true,
         };
 
         const newX = 160 + characters.length * 90;
@@ -611,30 +651,9 @@ export default function GodotTestbed({
 
         setCharacters((prev) => [...prev, newChar]);
         setActiveCharIdx(characters.length);
-
-        // Tự động lưu nhân vật mới vào MySQL (testbed_characters)
-        if (currentProject?.id) {
-          createTestbedCharacter({
-              project_id: currentProject.id,
-              name: newChar.name,
-              scale: newChar.scale,
-              fps: newChar.fps,
-              move_speed: newChar.moveSpeed,
-              pos_x: Math.min(1150, newX),
-              pos_y: groundY,
-            })
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-              if (data && data.character_id) {
-                setCharacters((prev) =>
-                  prev.map((c) => (c.id === newId ? { ...c, dbId: data.character_id } : c))
-                );
-              }
-            })
-            .catch(() => {});
-        }
       }
       setErrorMsg('');
+      setSaveSuccessMsg('');
     };
     img.src = assetData.sheetUrl;
   };
@@ -656,23 +675,12 @@ export default function GodotTestbed({
     setActiveCharIdx(targetIdx);
   };
 
-  // Cập nhật thông số nhân vật đang chọn (tên, tỉ lệ phóng to scale, FPS) và lưu vào MySQL
+  // Cập nhật thông số nhân vật đang chọn trên giao diện và đánh dấu chưa lưu
   const handleUpdateActiveChar = (updates) => {
-    setCharacters((prev) => prev.map((c, i) => {
-      if (i !== activeCharIdx) return c;
-      const updated = { ...c, ...updates };
-
-      // Tự động đồng bộ lên MySQL nếu nhân vật đã có dbId
-      if (currentProject?.id && updated.dbId) {
-        updateTestbedCharacter(updated.dbId, currentProject.id, {
-            name: updated.name,
-            scale: updated.scale || 1.0,
-            pos_x: rosterStateRef.current[activeCharIdx]?.x || 260,
-            fps: updated.fps || 8
-          }).catch((err) => console.error('Lỗi khi cập nhật thông số nhân vật vào MySQL:', err));
-      }
-      return updated;
-    }));
+    setSaveSuccessMsg('');
+    setCharacters((prev) => prev.map((c, i) => (
+      i === activeCharIdx ? { ...c, ...updates, hasUnsavedChanges: true } : c
+    )));
   };
 
   // Xóa nhân vật khỏi phòng thử nghiệm và tự động xóa khỏi MySQL
@@ -824,6 +832,11 @@ export default function GodotTestbed({
   };
 
   const handleCanvasMouseUp = () => {
+    if (isDraggingRef.current && dragCharIdxRef.current !== null) {
+      const movedIdx = dragCharIdxRef.current;
+      setSaveSuccessMsg('');
+      setCharacters((prev) => prev.map((c, i) => (i === movedIdx ? { ...c, hasUnsavedChanges: true } : c)));
+    }
     isDraggingRef.current = false;
     dragCharIdxRef.current = null;
     if (canvasRef.current) canvasRef.current.style.cursor = 'default';
@@ -868,6 +881,10 @@ export default function GodotTestbed({
   const handleExportActiveGodotZip = async () => {
     const activeChar = characters[activeCharIdx];
     if (!activeChar) return;
+    if (activeChar.isDirectFramesOnly || !activeChar.sheetUrl) {
+      setErrorMsg('Nhân vật nhập trực tiếp từ frame rời hiện chưa hỗ trợ xuất gói ZIP.');
+      return;
+    }
 
     setExporting(true);
     setExportSuccess(false);
@@ -893,6 +910,7 @@ export default function GodotTestbed({
 
   const activeChar = characters[activeCharIdx];
   const activeState = rosterStateRef.current[activeCharIdx];
+  const isDirectFramesExportBlocked = Boolean(activeChar?.isDirectFramesOnly || (activeChar && !activeChar.sheetUrl));
 
   return (
     <div className="atelier-godot-root">
@@ -901,10 +919,10 @@ export default function GodotTestbed({
         <div className="atelier-godot-header-title">
           <h2 className="atelier-godot-title-heading">
             <Gamepad2 size={24} color="#c084fc" />
-            Thử nghiệm Asset Godot Engine 4 (Đa Nhân Vật 1:1)
+            Thử nghiệm nhân vật trên Godot
           </h2>
           <p className="atelier-godot-title-subtext">
-            Đặt nhân vật mới đứng cạnh nhân vật cũ trên cùng sàn đất để so sánh tỉ lệ pixel, chiều cao và nhịp chạy trước khi đưa vào game.
+            Kiểm tra kích thước, tỷ lệ và chuyển động của các nhân vật trước khi đưa vào game.
           </p>
 
           {/* Huy hiệu hiển thị khi đang nạp đội hình được chọn lọc từ Kho tài nguyên */}
@@ -926,27 +944,99 @@ export default function GodotTestbed({
         </div>
 
         <div className="atelier-godot-header-actions">
-          {/* Nút tải Map nền */}
-          <label className="atelier-godot-btn-sub" style={{ cursor: 'pointer' }}>
-            <ImageIcon size={15} color="#c084fc" /> Tải Map nền
+          {/* MENU TẢI MAP NỀN (NHẬP TỪ MÁY HOẶC NHẬP TỪ KHO) */}
+          <div className="atelier-godot-dropdown-container" ref={mapDropdownRef}>
+            {/* Giữ thẻ input chọn tệp luôn gắn trong DOM để không bị unmount khi đóng menu */}
             <input
+              ref={mapFileInputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp"
               style={{ display: 'none' }}
               onChange={handleUploadMap}
             />
-          </label>
 
-          {mapImage && (
             <button
               type="button"
               className="atelier-godot-btn-sub"
-              onClick={handleResetMap}
-              title="Quay lại cảnh đêm trăng mặc định"
-              style={{ fontSize: '0.75rem' }}
+              onClick={() => setMapMenuOpen((prev) => !prev)}
+              style={{
+                background: mapMenuOpen ? 'rgba(147, 51, 234, 0.28)' : undefined,
+                borderColor: mapMenuOpen ? '#c084fc' : undefined,
+              }}
             >
-              Cảnh mẫu
+              <ImageIcon size={15} color="#c084fc" />
+              <span>Tải Map nền</span>
+              <ChevronDown
+                size={14}
+                style={{ transform: mapMenuOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }}
+              />
             </button>
+
+            {mapMenuOpen && (
+              <div className="atelier-godot-dropdown-menu">
+                <div
+                  className="atelier-godot-dropdown-item"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setMapMenuOpen(false);
+                    mapFileInputRef.current?.click();
+                  }}
+                >
+                  <ImageIcon size={18} color="#c084fc" />
+                  <div>
+                    <div className="atelier-godot-dropdown-item-title">1. Nhập từ máy</div>
+                    <div className="atelier-godot-dropdown-item-desc">Chọn file PNG, JPEG hoặc WebP từ máy tính</div>
+                  </div>
+                </div>
+
+                <div
+                  className="atelier-godot-dropdown-item"
+                  onClick={() => {
+                    setMapMenuOpen(false);
+                    setShowMapVaultModal(true);
+                  }}
+                >
+                  <Archive size={18} color="#c084fc" />
+                  <div>
+                    <div className="atelier-godot-dropdown-item-title">2. Nhập từ kho</div>
+                    <div className="atelier-godot-dropdown-item-desc">Lấy bản đồ đã lưu trong Kho Map dự án</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {mapImage && (
+            <>
+              <button
+                type="button"
+                className="atelier-godot-btn-sub"
+                disabled={!currentProject?.id || !mapUrl || savingMap}
+                onClick={handleSaveMap}
+                title="Lưu bản đồ nền và độ cao mặt đất hiện tại vào CSDL & Kho Map"
+                style={{
+                  fontSize: '0.75rem',
+                  background: hasMapUnsavedChanges ? 'var(--atl-gold-glow)' : 'var(--atl-emerald-glow)',
+                  borderColor: hasMapUnsavedChanges ? 'var(--atl-gold)' : 'var(--atl-emerald)',
+                  color: 'var(--atl-text-pure)',
+                  opacity: (!currentProject?.id || !mapUrl || savingMap) ? 0.55 : 1,
+                }}
+              >
+                <Save size={14} />
+                <span>{savingMap ? 'Đang lưu Map…' : hasMapUnsavedChanges ? 'Lưu Map' : 'Đã lưu Map'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="atelier-godot-btn-sub"
+                onClick={handleResetMap}
+                title="Quay lại cảnh đêm trăng mặc định"
+                style={{ fontSize: '0.75rem' }}
+              >
+                Cảnh mẫu
+              </button>
+            </>
           )}
 
           {/* MENU 2 CHỨC NĂNG: THÊM NHÂN VẬT (SPRITE SHEET HOẶC KHUNG Ô ẢNH RỜI) */}
@@ -1006,7 +1096,7 @@ export default function GodotTestbed({
                   <Archive size={18} color="#c084fc" />
                   <div>
                     <div className="atelier-godot-dropdown-item-title">3. Nhập từ Kho tài nguyên</div>
-                    <div className="atelier-godot-dropdown-item-desc">Chọn Sprite Sheet hoặc Bộ Frame trong CSDL</div>
+                    <div className="atelier-godot-dropdown-item-desc">Chọn từ Kho Ảnh Tạo AI hoặc Kho Ảnh Sheet</div>
                   </div>
                 </div>
               </div>
@@ -1017,18 +1107,40 @@ export default function GodotTestbed({
           <button
             type="button"
             className="atelier-godot-btn-export-zip"
-            disabled={!activeChar || exporting}
+            disabled={!activeChar || isDirectFramesExportBlocked || exporting}
+            title={
+              isDirectFramesExportBlocked
+                ? 'Nhân vật nhập từ frame rời của Kho Ảnh Sheet hiện chưa hỗ trợ xuất gói ZIP trực tiếp.'
+                : 'Đóng gói nhân vật thành gói Godot Engine 4 (.zip)'
+            }
             onClick={handleExportActiveGodotZip}
           >
             {exportSuccess ? <Check size={16} color="#fbbf24" /> : <Download size={16} />}
-            {exporting ? 'Đang xuất ZIP…' : exportSuccess ? 'Đã tải Godot 4!' : `Xuất [${activeChar?.name || 'Nhân vật'}] (.ZIP)`}
+            {exporting
+              ? 'Đang xuất ZIP…'
+              : exportSuccess
+                ? 'Đã tải Godot 4!'
+                : isDirectFramesExportBlocked
+                  ? `Xuất ZIP tạm khóa (frame rời)`
+                  : `Xuất [${activeChar?.name || 'Nhân vật'}] (.ZIP)`}
           </button>
         </div>
       </div>
 
+      {isDirectFramesExportBlocked && (
+        <div className="atelier-godot-vault-pill-warn" style={{ padding: '7px 12px', fontSize: '0.775rem' }}>
+          Nhân vật đang chọn được nạp trực tiếp từ frame rời của Kho Ảnh Sheet (không ghép sheet tổng), nên nút xuất ZIP tạm thời bị khóa; bạn vẫn có thể chạy thử và lưu nhân vật bình thường.
+        </div>
+      )}
+
       {errorMsg && (
         <div style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: '6px', color: '#fca5a5', fontSize: '0.8rem' }}>
           {errorMsg}
+        </div>
+      )}
+      {saveSuccessMsg && (
+        <div style={{ padding: '8px 12px', background: 'var(--atl-emerald-glow)', border: '1px solid var(--atl-emerald)', borderRadius: '6px', color: 'var(--atl-text-pure)', fontSize: '0.8rem' }}>
+          {saveSuccessMsg}
         </div>
       )}
 
@@ -1234,10 +1346,47 @@ export default function GodotTestbed({
                 <span className="atelier-godot-edit-title">
                   <Pencil size={15} />
                   Chỉnh sửa nhân vật [{activeCharIdx + 1}]: {activeChar.name}
+                  <span
+                    style={{
+                      marginLeft: '6px',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      fontSize: '0.68rem',
+                      fontWeight: 600,
+                      border: `1px solid ${activeChar.hasUnsavedChanges ? 'var(--atl-gold)' : 'var(--atl-emerald)'}`,
+                      color: activeChar.hasUnsavedChanges ? 'var(--atl-gold)' : 'var(--atl-emerald)',
+                      background: activeChar.hasUnsavedChanges ? 'var(--atl-gold-glow)' : 'var(--atl-emerald-glow)',
+                    }}
+                  >
+                    {!activeChar.dbId ? 'Chưa lưu vào dự án' : activeChar.hasUnsavedChanges ? 'Có thay đổi chưa lưu' : 'Đã lưu'}
+                  </span>
                 </span>
 
-                {/* CỤM NÚT SỬA KHUNG Ô VÀ NẠP ĐÈ SHEET */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {/* CỤM NÚT LƯU NHÂN VẬT, SỬA KHUNG Ô VÀ NẠP ĐÈ SHEET */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="atelier-godot-btn-sub"
+                    disabled={!currentProject?.id || Boolean(savingCharId) || !activeChar.name?.trim()}
+                    onClick={() => handleSaveCharacter(activeChar, activeCharIdx)}
+                    title={activeChar.dbId ? 'Cập nhật thông số và 15 ô ảnh của nhân vật này vào dự án' : 'Lưu nhân vật đang chọn vào dự án'}
+                    style={{
+                      background: activeChar.hasUnsavedChanges ? 'var(--atl-gold-glow)' : 'var(--atl-emerald-glow)',
+                      borderColor: activeChar.hasUnsavedChanges ? 'var(--atl-gold)' : 'var(--atl-emerald)',
+                      color: 'var(--atl-text-pure)',
+                      opacity: (!currentProject?.id || Boolean(savingCharId) || !activeChar.name?.trim()) ? 0.55 : 1,
+                    }}
+                  >
+                    <Save size={13} />
+                    <span>
+                      {savingCharId === activeChar.id
+                        ? 'Đang lưu…'
+                        : activeChar.dbId
+                          ? 'Cập nhật nhân vật'
+                          : 'Lưu nhân vật'}
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     className="atelier-godot-btn-sub"
@@ -1327,6 +1476,7 @@ export default function GodotTestbed({
                       if (rosterStateRef.current[activeCharIdx]) {
                         rosterStateRef.current[activeCharIdx].x = newX;
                       }
+                      handleUpdateActiveChar({});
                     }}
                     style={{ width: '100%', accentColor: '#c084fc' }}
                   />
@@ -1357,7 +1507,10 @@ export default function GodotTestbed({
               max={680}
               step={2}
               value={groundY}
-              onChange={(e) => setGroundY(Number(e.target.value))}
+              onChange={(e) => {
+                setGroundY(Number(e.target.value));
+                if (mapUrl) setHasMapUnsavedChanges(true);
+              }}
               style={{ width: '100%', accentColor: '#c084fc' }}
             />
             <span style={{ fontSize: '0.7rem', color: 'var(--atl-text-muted, #716b89)' }}>
@@ -1433,7 +1586,7 @@ export default function GodotTestbed({
                     value={activeChar.fps}
                     onChange={(e) => {
                       const newFps = Number(e.target.value);
-                      setCharacters((prev) => prev.map((c, i) => i === activeCharIdx ? { ...c, fps: newFps } : c));
+                      handleUpdateActiveChar({ fps: newFps });
                     }}
                     style={{ width: '100%', marginTop: '2px', accentColor: '#c084fc' }}
                   />
@@ -1501,6 +1654,14 @@ export default function GodotTestbed({
         projectId={currentProject?.id}
         targetChar={vaultPickerTargetCharIdx !== null ? characters[vaultPickerTargetCharIdx] : null}
         onSelectAsset={handleSelectVaultAsset}
+      />
+
+      {/* HỘP THOẠI NHẬP MAP TỪ KHO */}
+      <MapVaultPickerModal
+        isOpen={showMapVaultModal}
+        onClose={() => setShowMapVaultModal(false)}
+        projectId={currentProject?.id}
+        onSelectMap={handleSelectMapFromVault}
       />
     </div>
   );

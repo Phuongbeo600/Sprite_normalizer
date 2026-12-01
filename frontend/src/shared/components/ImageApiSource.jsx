@@ -19,7 +19,7 @@ export default function ImageApiSource({ config }) {
     : source === 'error' ? 'Chưa đọc được cấu hình'
     : 'Chưa có API key';
   const detail = source === 'system'
-    ? 'Dự án chưa lưu key riêng. Tạo ảnh đang dùng cấu hình mặc định của hệ thống.'
+    ? 'Dự án đang chọn cấu hình mặc định của hệ thống. Các key riêng đã lưu vẫn được giữ lại.'
     : source === 'project'
     ? 'Tạo ảnh đang dùng key riêng đã lưu trong cài đặt dự án.'
     : 'Trạng thái được xác định từ cấu hình đã lưu trên máy chủ.';

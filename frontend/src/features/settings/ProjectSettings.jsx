@@ -1,25 +1,21 @@
 // ========================================================
 // 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý component & trạng thái)
 // ========================================================
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 // ========================================================
-// lucide-react: Bộ biểu tượng chìa khóa, kiểm tra thành công, cảnh báo, lưu, làm mới và công tắc nguồn
+// lucide-react: Bộ biểu tượng chìa khóa, kiểm tra thành công, cảnh báo, lưu và làm mới
 import {
   Key,
   CheckCircle2,
   AlertCircle,
   Save,
-  RefreshCw,
-  Sliders,
   ExternalLink,
   Eye,
   EyeOff,
   Bot,
-  Power,
-  Lock,
   Activity
 } from 'lucide-react';
 
@@ -36,7 +32,7 @@ import {
 } from '../../shared/api/projectApiConfig';
 // requestImageGenerationStatus: Đọc nguồn key tạo ảnh thực tế, không gọi API tạo ảnh.
 import { requestImageGenerationStatus } from '../image-generation/imageGenerationApi';
-// ImageApiSource: Nhãn phân biệt key hệ thống và key riêng đã lưu.
+// ImageApiSource: Nhãn nguồn key đã lưu, dùng chung với màn tạo ảnh.
 import ImageApiSource from '../../shared/components/ImageApiSource';
 
 // ========================================================
@@ -45,25 +41,26 @@ import ImageApiSource from '../../shared/components/ImageApiSource';
 // Kế thừa phong cách Dark Fantasy Atelier từ settings-atelier.css
 import './settings-atelier.css';
 
+// Bảng model tạo ảnh mặc định hiển thị theo từng nhà cung cấp khi dự án dùng key riêng
+const DEFAULT_PROJECT_IMAGE_MODELS = {
+  openai: 'gpt-image-2.6-sunburst',
+  gemini: 'gemini-nano-banana-2.1',
+};
+
 /**
  * Màn hình Cài đặt Cấu hình API của Dự án (Project API Configuration) — Dark Fantasy Atelier Edition.
  * Quản lý chìa khóa API (Google Gemini / OpenAI ChatGPT) độc lập cho từng dự án:
- * - Bật / Tắt toàn bộ tính năng gọi API AI (Khi tắt: khóa tất cả nút AI trên toàn ứng dụng).
  * - Tự động kiểm tra trong CSDL MySQL xem dự án này đã có API Key chưa.
  * - Nếu đã có: Hiển thị trạng thái "Đã có API Key" (dạng masked an toàn) kèm nút "Thay đổi Key".
  * - Cho phép chuyển đổi nhà cung cấp và lưu key mới trực tiếp vào MySQL của dự án.
  * 
  * @param {Object} props Thuộc tính truyền vào component.
  * @param {Object} props.currentProject Dự án hiện tại đang mở (chứa id, name).
- * @param {Function} [props.onAiEnabledChange] Callback thông báo trạng thái bật/tắt AI lên ứng dụng.
  * @returns {React.ReactElement} Giao diện cài đặt API của dự án.
  */
-export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
-  // Trạng thái bật/tắt chức năng AI của toàn bộ dự án
-  const [aiEnabled, setAiEnabled] = useState(true);
-
-  // Lựa chọn nhà cung cấp AI: 'gemini' | 'openai'
-  const [provider, setProvider] = useState('gemini');
+export default function ProjectSettings({ currentProject }) {
+  // Nguồn tạo ảnh đang xem: 'system' | 'gemini' | 'openai', tách khỏi cấu hình đã lưu.
+  const [provider, setProvider] = useState('system');
 
   // Trạng thái Google Gemini của dự án này
   const [geminiHasKey, setGeminiHasKey] = useState(false);
@@ -75,7 +72,6 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
   const [openaiHasKey, setOpenaiHasKey] = useState(false);
   const [openaiMaskedKey, setOpenaiMaskedKey] = useState('');
   const [openaiKeyInput, setOpenaiKeyInput] = useState('');
-  const [openaiBaseUrl, setOpenaiBaseUrl] = useState('https://api.openai.com/v1');
   const [showOpenaiInput, setShowOpenaiInput] = useState(false);
 
   // Trạng thái kiểm tra kết nối API
@@ -85,64 +81,90 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
   // Trạng thái hiển thị mật khẩu
   const [showPassword, setShowPassword] = useState(false);
 
+  // Trạng thái thanh Model Tạo Ảnh (chế độ mặc định hoặc Custom tự nhập — chỉ phục vụ giao diện)
+  const [imageModels, setImageModels] = useState({ ...DEFAULT_PROJECT_IMAGE_MODELS });
+  const [customModelProviders, setCustomModelProviders] = useState({ gemini: false, openai: false });
+  const isCustomImageModel = Boolean(customModelProviders[provider]);
+  const customImageModel = imageModels[provider] || '';
+
   // Trạng thái tải và lưu
   const [loading, setLoading] = useState(true);
   const [imageGenStatus, setImageGenStatus] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [togglingAi, setTogglingAi] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', message: string }
+  const [validationError, setValidationError] = useState(null);
+  const validationDialogRef = useRef(null);
+  const keyInputRef = useRef(null);
+  const activeProjectRef = useRef(currentProject?.id);
+  const configLoadRef = useRef(0);
+  activeProjectRef.current = currentProject?.id;
+
+  // Hộp thoại gốc giữ tiêu điểm bên trong cho đến khi người dùng quay lại nhập key.
+  useEffect(() => {
+    if (validationError) validationDialogRef.current?.showModal();
+    else if (validationDialogRef.current?.open) validationDialogRef.current.close();
+  }, [validationError]);
 
   // Tải cấu hình API của dự án từ MySQL khi mở trang
   useEffect(() => {
-    if (currentProject?.id) {
-      fetchProjectApiConfig();
-    }
+    setGeminiKeyInput('');
+    setOpenaiKeyInput('');
+    setConnectionStatus(null);
+    setValidationError(null);
+    if (currentProject?.id) fetchProjectApiConfig();
+    return () => { configLoadRef.current += 1; };
   }, [currentProject?.id]);
 
   /**
    * Gọi API GET /api/projects/{id}/api-config để đọc cấu hình từ CSDL MySQL.
    */
   const fetchProjectApiConfig = async () => {
+    const projectId = currentProject.id;
+    const loadId = ++configLoadRef.current;
+    const isCurrent = () => activeProjectRef.current === projectId && configLoadRef.current === loadId;
     setLoading(true);
     setImageGenStatus(null);
     setFeedback(null);
     try {
-      const [response, imageResponse] = await Promise.all([
-        getProjectApiConfig(currentProject.id),
-        requestImageGenerationStatus(currentProject.id).catch(() => null),
+      const [response, imageStatus] = await Promise.all([
+        getProjectApiConfig(projectId),
+        requestImageGenerationStatus(projectId).catch(() => null),
       ]);
       if (!response.ok) {
         throw new Error('Không thể đọc cấu hình API của dự án.');
       }
       const resJson = await response.json();
+      if (!isCurrent()) return;
       const data = resJson.data || {};
-      setImageGenStatus(imageResponse?.ok
-        ? await imageResponse.json().catch(() => ({ config_source: 'error' }))
-        : { config_source: 'error' });
+      // API trạng thái đã giải mã JSON; dùng trực tiếp cấu hình có hiệu lực.
+      setImageGenStatus(imageStatus || { config_source: 'error' });
 
-      const isEnabled = data.ai_enabled !== false;
-      setAiEnabled(isEnabled);
-      if (onAiEnabledChange) {
-        onAiEnabledChange(isEnabled);
-      }
-
-      setProvider(data.api_provider || 'gemini');
+      setProvider(data.image_gen_source || 'system');
       setGeminiHasKey(Boolean(data.gemini_has_key));
       setGeminiMaskedKey(data.gemini_masked_key || '');
       setOpenaiHasKey(Boolean(data.openai_has_key));
       setOpenaiMaskedKey(data.openai_masked_key || '');
-      if (data.openai_base_url) {
-        setOpenaiBaseUrl(data.openai_base_url);
-      }
+
+      // Đồng bộ model tạo ảnh tùy chỉnh đã lưu trong CSDL dự án (nếu có)
+      const savedModels = {
+        gemini: data.gemini_image_gen_model || DEFAULT_PROJECT_IMAGE_MODELS.gemini,
+        openai: data.openai_image_gen_model || DEFAULT_PROJECT_IMAGE_MODELS.openai,
+      };
+      setImageModels(savedModels);
+      setCustomModelProviders({
+        gemini: savedModels.gemini !== DEFAULT_PROJECT_IMAGE_MODELS.gemini,
+        openai: savedModels.openai !== DEFAULT_PROJECT_IMAGE_MODELS.openai,
+      });
 
       // Nếu chưa có key thì tự động mở ô input
       setShowGeminiInput(!data.gemini_has_key);
       setShowOpenaiInput(!data.openai_has_key);
     } catch (err) {
+      if (!isCurrent()) return;
       setImageGenStatus({ config_source: 'error' });
       setFeedback({ type: 'error', message: err.message || 'Lỗi kết nối máy chủ.' });
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
 
@@ -152,45 +174,53 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
   const handleTestConnection = async () => {
     setTestingConnection(true);
     setConnectionStatus(null);
+    const testContext = { provider, projectId: currentProject.id };
+    // Trả cùng kết quả cho nút kiểm tra thủ công và bước xác minh trước khi lưu.
+    const publishResult = (result) => {
+      const status = { ...testContext, ...result };
+      if (activeProjectRef.current === testContext.projectId) setConnectionStatus(status);
+      return status;
+    };
 
     const activeKey = provider === 'gemini'
       ? (geminiKeyInput.trim() || undefined)
       : (openaiKeyInput.trim() || undefined);
 
     const hasStoredKey = provider === 'gemini' ? geminiHasKey : openaiHasKey;
-    if (!activeKey && !hasStoredKey) {
-      setConnectionStatus({
+    if (provider !== 'system' && !activeKey && !hasStoredKey) {
+      setTestingConnection(false);
+      return publishResult({
         success: false,
         message: 'Vui lòng nhập API Key trước khi kiểm tra kết nối.'
       });
-      setTestingConnection(false);
-      return;
     }
 
     try {
+      const targetModel = customImageModel.trim();
+
       const payload = {
-        provider: provider,
-        api_key: activeKey,
-        base_url: provider === 'openai' ? openaiBaseUrl.trim() : undefined
+        image_gen_source: provider,
+        ...(provider !== 'system' ? { api_key: activeKey, model: targetModel } : {}),
       };
 
       const response = await testProjectApiConnection(currentProject.id, payload);
       const resJson = await response.json();
 
       if (response.ok && resJson.status === 'success') {
-        setConnectionStatus({
+        return publishResult({
           success: true,
           message: resJson.message || `Kết nối thành công tới ${provider === 'gemini' ? 'Google Gemini' : 'OpenAI'}! Khóa API và quyền truy cập model đều hợp lệ.`
         });
       } else {
-        const errorDetail = resJson.detail || resJson.message || `Lỗi kiểm tra kết nối (${response.status})`;
-        setConnectionStatus({
+        const detail = resJson.detail || resJson.message;
+        const errorDetail = typeof detail === 'string' ? detail : `Lỗi kiểm tra kết nối (${response.status})`;
+        return publishResult({
           success: false,
           message: errorDetail
         });
       }
     } catch (err) {
-      setConnectionStatus({
+      return publishResult({
         success: false,
         message: `Lỗi kết nối mạng: ${err.message || 'Không thể gửi yêu cầu kiểm tra.'}`
       });
@@ -200,86 +230,50 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
   };
 
   /**
-   * Xử lý công tắc Bật/Tắt chức năng AI:
-   * Tự động lưu tức thì vào CSDL MySQL và cập nhật trạng thái toàn ứng dụng.
-   * 
-   * @param {boolean} nextState Trạng thái kích hoạt mới (true: bật, false: tắt).
-   */
-  const handleToggleAi = async (nextState) => {
-    setTogglingAi(true);
-    setAiEnabled(nextState);
-    if (onAiEnabledChange) {
-      onAiEnabledChange(nextState);
-    }
-
-    try {
-      const payload = {
-        api_provider: provider,
-        openai_base_url: openaiBaseUrl.trim() || 'https://api.openai.com/v1',
-        ai_enabled: nextState
-      };
-
-      const response = await saveProjectApiConfig(currentProject.id, payload);
-
-      if (!response.ok) {
-        const errJson = await response.json();
-        throw new Error(errJson.detail || 'Không thể lưu trạng thái AI vào MySQL.');
-      }
-
-      setFeedback({
-        type: 'success',
-        message: nextState
-          ? 'Đã BẬT chức năng AI thành công! Các nút gọi API AI trên toàn dự án đã sẵn sàng.'
-          : 'Đã TẮT chức năng AI thành công! Toàn bộ nút gọi API AI trong dự án đã bị khóa an toàn.'
-      });
-    } catch (err) {
-      // Hoàn tác nếu có lỗi
-      setAiEnabled(!nextState);
-      if (onAiEnabledChange) {
-        onAiEnabledChange(!nextState);
-      }
-      setFeedback({ type: 'error', message: err.message || 'Lỗi khi cập nhật trạng thái AI.' });
-    } finally {
-      setTogglingAi(false);
-    }
-  };
-
-  /**
    * Lưu cấu hình API Key và các model chuyên biệt mới vào CSDL MySQL của dự án.
    * @param {React.FormEvent} e Sự kiện gửi form
    */
   const handleSaveConfig = async (e) => {
     e.preventDefault();
+    if (saving || testingConnection || loading) return;
+    const projectId = currentProject.id;
     setSaving(true);
     setFeedback(null);
 
     const payload = {
-      api_provider: provider,
-      gemini_api_key: geminiKeyInput.trim() || undefined,
-      openai_api_key: openaiKeyInput.trim() || undefined,
-      openai_base_url: openaiBaseUrl.trim() || 'https://api.openai.com/v1',
-      ai_enabled: aiEnabled
+      image_gen_source: provider,
+      ...(provider === 'gemini' ? {
+        gemini_api_key: geminiKeyInput.trim() || undefined,
+        gemini_image_gen_model: imageModels.gemini.trim(),
+      } : provider === 'openai' ? {
+        openai_api_key: openaiKeyInput.trim() || undefined,
+        openai_image_gen_model: imageModels.openai.trim(),
+      } : {}),
     };
 
     try {
-      const response = await saveProjectApiConfig(currentProject.id, payload);
-
+      // Backend xác minh trước khi ghi; không gọi kiểm tra hai lần từ frontend.
+      const response = await saveProjectApiConfig(projectId, payload);
+      if (activeProjectRef.current !== projectId) return;
       if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.detail || 'Không thể lưu cấu hình API vào MySQL.');
+        const error = await response.json().catch(() => ({}));
+        if (activeProjectRef.current !== projectId) return;
+        setConnectionStatus(null);
+        setValidationError(typeof error.detail === 'string'
+          ? error.detail
+          : 'Dữ liệu cấu hình không hợp lệ. Kiểm tra API Key và tên model (tối đa 100 ký tự).');
+        if (provider === 'gemini') setShowGeminiInput(true);
+        if (provider === 'openai') setShowOpenaiInput(true);
+        return;
       }
-
-      setFeedback({
-        type: 'success',
-        message: 'Đã lưu cấu hình API Key thành công vào cơ sở dữ liệu MySQL của dự án này!'
-      });
-
+      setConnectionStatus(null);
       // Tải lại để cập nhật masked key
       setGeminiKeyInput('');
       setOpenaiKeyInput('');
-      fetchProjectApiConfig();
+      await fetchProjectApiConfig();
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message || 'Lỗi khi lưu cấu hình.' });
+      if (activeProjectRef.current !== projectId) return;
+      setValidationError(err.message || 'Mất kết nối máy chủ. Cấu hình chưa được lưu.');
     } finally {
       setSaving(false);
     }
@@ -287,169 +281,53 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
 
   return (
     <div className="atelier-settings-root">
-      {/* ========================================================
-          1. THANH TIÊU ĐỀ CÀI ĐẶT DỰ ÁN
-          ======================================================== */}
-      <div className="atelier-settings-header">
-        <div className="atelier-settings-header-title">
-          <h2 className="atelier-settings-title-heading">
-            <Sliders size={22} color="#c084fc" />
-            <span>Cài Đặt Cấu Hình API Cho Dự Án</span>
-          </h2>
-          <p className="atelier-settings-title-subtext">
-            Chìa khóa API được mã hóa và lưu trữ an toàn trong MySQL của riêng dự án: <strong>{currentProject?.name}</strong>.
-          </p>
+      {/* Thanh API cố định phản ánh cấu hình đang có hiệu lực trên máy chủ. */}
+      <div className="atelier-settings-api-bar" role="status" aria-label="API tạo ảnh đang dùng" aria-live="polite" aria-busy={loading}>
+        <div className="atelier-settings-api-field">
+          <span className="atelier-settings-api-label">Nguồn API</span>
+          <ImageApiSource config={imageGenStatus} />
         </div>
-
-        <button
-          type="button"
-          className="atelier-assets-btn-refresh"
-          onClick={fetchProjectApiConfig}
-          disabled={loading}
-          title="Tải lại cấu hình từ MySQL"
-        >
-          <RefreshCw size={14} className={loading ? 'spin' : ''} />
-          <span>Làm mới</span>
-        </button>
+        {imageGenStatus?.provider && (
+          <>
+            <div className="atelier-settings-api-field">
+              <span className="atelier-settings-api-label">Nhà cung cấp</span>
+              <span className="atelier-settings-api-provider">
+                {({ openai: 'OpenAI / API tương thích', gemini: 'Google Gemini', cloudflare: 'Cloudflare' })[imageGenStatus.provider] || imageGenStatus.provider}
+              </span>
+            </div>
+            <div className="atelier-settings-api-field">
+              <span className="atelier-settings-api-label">Model</span>
+              <span className="atelier-settings-api-model" title={imageGenStatus.model || 'Chưa có model'}>
+                <code>{imageGenStatus.model || 'Chưa có model'}</code>
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Thông báo kết quả thao tác */}
-      {feedback && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 18px',
-            borderRadius: '10px',
-            fontSize: '0.825rem',
-            background: feedback.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-            border: `1px solid ${feedback.type === 'success' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`,
-            color: feedback.type === 'success' ? '#6ee7b7' : '#fca5a5'
-          }}
-        >
-          {feedback.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+      {feedback?.type === 'error' && (
+        <div className="atelier-settings-api-error" role="alert">
+          <AlertCircle size={14} aria-hidden="true" />
           <span>{feedback.message}</span>
         </div>
       )}
 
       {/* ========================================================
-          2. CÔNG TẮC BẬT / TẮT TOÀN BỘ TÍNH NĂNG AI CHO DỰ ÁN
+          2. FORM CẤU HÌNH API KEY CỦA DỰ ÁN
           ======================================================== */}
-      <section className={`atelier-settings-toggle-card ${aiEnabled ? 'enabled' : 'disabled'}`}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: '1 1 300px' }}>
-            <div
-              style={{
-                width: '44px',
-                height: '44px',
-                borderRadius: '10px',
-                background: aiEnabled ? 'rgba(16, 185, 129, 0.18)' : 'rgba(239, 68, 68, 0.18)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: aiEnabled ? '#10b981' : '#f43f5e',
-                flexShrink: 0
-              }}
-            >
-              <Power size={22} />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h3 style={{ margin: 0, fontSize: '0.98rem', color: '#ffffff', fontWeight: 700 }}>
-                  Công Tắc Kích Hoạt Tính Năng AI
-                </h3>
-                <span
-                  style={{
-                    fontSize: '0.72rem',
-                    padding: '2px 8px',
-                    borderRadius: '12px',
-                    fontWeight: 700,
-                    background: aiEnabled ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                    color: aiEnabled ? '#34d399' : '#f87171',
-                    border: `1px solid ${aiEnabled ? 'rgba(16, 185, 129, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`
-                  }}
-                >
-                  {aiEnabled ? '🟢 ĐANG BẬT AI' : '🔴 ĐÃ TẮT AI'}
-                </span>
-              </div>
-              <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'var(--atl-text-secondary)', lineHeight: '1.4' }}>
-                {aiEnabled
-                  ? 'Toàn bộ các cổng sinh ảnh AI và phân tích nhân vật đang sẵn sàng phục vụ.'
-                  : 'Toàn bộ nút gọi API AI trong dự án đã bị tạm khóa an toàn.'}
-              </p>
-            </div>
-          </div>
-
-          {/* Nút bấm chuyển trạng thái Toggle ON/OFF */}
-          <button
-            type="button"
-            disabled={togglingAi || loading}
-            onClick={() => handleToggleAi(!aiEnabled)}
-            className={`atelier-settings-toggle-btn ${aiEnabled ? 'on' : 'off'}`}
-            title={aiEnabled ? 'Nhấn để tắt toàn bộ tính năng AI của dự án' : 'Nhấn để bật lại tính năng AI cho dự án'}
-          >
-            <Power size={16} className={togglingAi ? 'spin' : ''} />
-            <span>{aiEnabled ? 'Đang Bật AI (Bấm để Tắt)' : 'Đang Tắt AI (Bấm để Bật)'}</span>
-          </button>
-        </div>
-
-        {/* Thông báo chi tiết khi TẮT AI */}
-        {!aiEnabled && (
-          <div
-            style={{
-              padding: '10px 14px',
-              borderRadius: '8px',
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              color: '#fbbf24',
-              fontSize: '0.775rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}
-          >
-            <Lock size={15} flexShrink={0} />
-            <span>
-              <strong>Chế độ an toàn đang bật:</strong> Mọi nút bấm tạo ảnh AI và phân tích phong cách AI trong dự án này đã bị vô hiệu hóa. Bạn vẫn có thể điền và lưu chìa khóa API bên dưới.
-            </span>
-          </div>
-        )}
-      </section>
-
-      {/* ========================================================
-          3. FORM CẤU HÌNH API KEY CỦA DỰ ÁN
-          ======================================================== */}
-      <section className="atelier-settings-source-card" aria-label="Nguồn API tạo ảnh hiện tại">
-        <div className="atelier-settings-source-heading">
-          <h3>API tạo ảnh đang sử dụng</h3>
-          <ImageApiSource config={imageGenStatus} />
-        </div>
-        <p>
-          {imageGenStatus?.config_source === 'system'
-            ? 'Dự án chưa lưu key riêng. Tạo ảnh tự động dùng API mặc định của hệ thống.'
-            : imageGenStatus?.config_source === 'project'
-            ? 'Tạo ảnh đang dùng key riêng đã lưu cho dự án này.'
-            : imageGenStatus?.config_source === 'missing'
-            ? 'Chưa có key tạo ảnh. Quản trị viên có thể cấu hình mặc định hệ thống hoặc bạn nhập key riêng bên dưới.'
-            : imageGenStatus?.config_source === 'error'
-            ? 'Không đọc được nguồn cấu hình. Hãy kiểm tra phiên đăng nhập và nhấn Làm mới.'
-            : 'Đang đọc cấu hình từ máy chủ…'}
-        </p>
-        {imageGenStatus?.has_key && <p>
-          {imageGenStatus.provider === 'gemini' ? 'Google Gemini' : 'API tương thích OpenAI'}
-          {imageGenStatus.model ? ` · ${imageGenStatus.model}` : ''}
-        </p>}
-        <p>Key riêng chỉ có hiệu lực sau khi lưu. Để trống ô nhập nếu muốn giữ cấu hình hiện tại.</p>
-      </section>
       <form onSubmit={handleSaveConfig} className="atelier-settings-card">
+        <fieldset className="atelier-settings-fields" disabled={saving}>
         {/* Chọn nhà cung cấp AI */}
         <div>
           <label style={{ display: 'block', fontSize: '0.825rem', color: '#ffffff', fontWeight: 600, marginBottom: '8px' }}>
-            Nhà cung cấp cho key tạo ảnh riêng của dự án:
+            Nguồn cấu hình tạo ảnh:
           </label>
           <div className="atelier-settings-provider-pills">
+            <label className={`atelier-settings-provider-label ${provider === 'system' ? 'selected' : ''}`}>
+              <input type="radio" name="provider" value="system" checked={provider === 'system'} onChange={() => setProvider('system')} />
+              <span>Mặc định hệ thống</span>
+            </label>
             <label className={`atelier-settings-provider-label ${provider === 'gemini' ? 'selected' : ''}`}>
               <input
                 type="radio"
@@ -471,7 +349,7 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
                 onChange={() => setProvider('openai')}
                 style={{ accentColor: '#c084fc' }}
               />
-              <span>OpenAI / API tương thích OpenAI</span>
+              <span>OpenAI</span>
             </label>
           </div>
         </div>
@@ -504,23 +382,27 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
                     Khóa hiện tại: {geminiMaskedKey}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="atelier-assets-btn-sub"
-                  onClick={() => setShowGeminiInput(true)}
-                >
-                  Thay đổi Key
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="atelier-assets-btn-sub"
+                    disabled={saving || loading}
+                    onClick={() => setShowGeminiInput(true)}
+                  >
+                    Thay đổi Key
+                  </button>
+                </div>
               </div>
             ) : (
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--atl-text-secondary)', marginBottom: '6px' }}>
-                  {geminiHasKey ? 'Nhập khóa API mới để thay thế khóa hiện tại:' : 'API Key riêng (tùy chọn — để trống để dùng mặc định hệ thống):'}
+                  {geminiHasKey ? 'Nhập khóa API mới để thay thế khóa hiện tại:' : 'Nhập API Key riêng để sử dụng nhà cung cấp này:'}
                 </label>
                 <div className="atelier-settings-input-group">
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={geminiKeyInput}
+                    ref={keyInputRef}
                     placeholder="Dán mã khóa AIzaSy... vào đây"
                     onChange={(e) => setGeminiKeyInput(e.target.value)}
                     className="atelier-settings-input"
@@ -580,23 +462,27 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
                     Khóa hiện tại: {openaiMaskedKey}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="atelier-assets-btn-sub"
-                  onClick={() => setShowOpenaiInput(true)}
-                >
-                  Thay đổi Key
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="atelier-assets-btn-sub"
+                    disabled={saving || loading}
+                    onClick={() => setShowOpenaiInput(true)}
+                  >
+                    Thay đổi Key
+                  </button>
+                </div>
               </div>
             ) : (
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--atl-text-secondary)', marginBottom: '6px' }}>
-                  {openaiHasKey ? 'Nhập khóa OpenAI mới để thay thế khóa hiện tại:' : 'API Key riêng (tùy chọn — để trống để dùng mặc định hệ thống):'}
+                  {openaiHasKey ? 'Nhập khóa OpenAI mới để thay thế khóa hiện tại:' : 'Nhập API Key riêng để sử dụng nhà cung cấp này:'}
                 </label>
                 <div className="atelier-settings-input-group">
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={openaiKeyInput}
+                    ref={keyInputRef}
                     placeholder="Dán mã khóa sk-... vào đây"
                     onChange={(e) => setOpenaiKeyInput(e.target.value)}
                     className="atelier-settings-input"
@@ -620,21 +506,39 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
                 )}
               </div>
             )}
+          </div>
+        )}
 
-            {/* Base URL Proxy */}
-            <div style={{ marginTop: '6px' }}>
-              <label style={{ display: 'block', fontSize: '0.775rem', color: 'var(--atl-text-secondary)', marginBottom: '4px' }}>
-                OpenAI Base URL (Tùy chọn nếu dùng Proxy / Cloudflare):
-              </label>
-              <input
-                type="text"
-                value={openaiBaseUrl}
-                placeholder="https://api.openai.com/v1"
-                onChange={(e) => setOpenaiBaseUrl(e.target.value)}
-                className="atelier-settings-input"
-                style={{ paddingRight: '14px' }}
-              />
+        {/* Thanh hiển thị Model tạo ảnh, giữ nháp độc lập cho từng nhà cung cấp. */}
+        {provider === 'system' ? (
+          <div className="atelier-settings-system-config">
+            <span>Hệ thống mặc định</span>
+          </div>
+        ) : (
+          <div className="atelier-settings-model-field">
+            <div className="atelier-settings-model-heading">
+              <label htmlFor="project-image-gen-model-display"><Bot size={15} /> Model Tạo Ảnh</label>
+              <button type="button" className="atelier-assets-btn-sub" onClick={() => {
+                if (isCustomImageModel) setImageModels(prev => ({ ...prev, [provider]: DEFAULT_PROJECT_IMAGE_MODELS[provider] }));
+                setCustomModelProviders(prev => ({ ...prev, [provider]: !isCustomImageModel }));
+                setConnectionStatus(null);
+              }}>
+                {isCustomImageModel ? 'Model mặc định' : 'Custom'}
+              </button>
             </div>
+            <input
+              id="project-image-gen-model-display"
+              type="text"
+              value={customImageModel}
+              maxLength={100}
+              readOnly={!isCustomImageModel}
+              onChange={e => {
+                setImageModels(prev => ({ ...prev, [provider]: e.target.value }));
+                setConnectionStatus(null);
+              }}
+              placeholder="Nhập tên model tạo ảnh"
+              className="atelier-settings-input"
+            />
           </div>
         )}
 
@@ -644,7 +548,7 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
             type="button"
             className="atelier-settings-btn-test"
             onClick={handleTestConnection}
-            disabled={testingConnection || loading}
+            disabled={testingConnection || loading || saving}
             title="Kiểm tra tính hợp lệ của API Key và quyền gọi model"
           >
             <Activity size={14} className={testingConnection ? 'spin' : ''} />
@@ -653,7 +557,7 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
         </div>
 
         {/* Hiển thị kết quả kiểm tra kết nối chi tiết */}
-        {connectionStatus && (
+        {connectionStatus?.provider === provider && connectionStatus.projectId === currentProject?.id && (
           <div
             style={{
               display: 'flex',
@@ -686,13 +590,32 @@ export default function ProjectSettings({ currentProject, onAiEnabledChange }) {
           <button
             type="submit"
             className="atelier-settings-btn-save"
-            disabled={saving || loading}
+            disabled={saving || loading || testingConnection}
           >
             <Save size={15} className={saving ? 'spin' : ''} />
-            <span>{saving ? 'Đang lưu vào MySQL…' : 'Lưu Cấu Hình Vào Dự Án'}</span>
+            <span>{saving ? 'Đang kiểm tra và lưu…' : 'Lưu và sử dụng'}</span>
           </button>
         </div>
+        </fieldset>
       </form>
+
+      <dialog
+        ref={validationDialogRef}
+        className="atelier-settings-validation-dialog"
+        aria-labelledby="project-key-validation-title"
+        aria-describedby="project-key-validation-detail"
+        onClose={() => {
+          setValidationError(null);
+          keyInputRef.current?.focus();
+        }}
+      >
+        <h3 id="project-key-validation-title">Chưa thể lưu cấu hình</h3>
+        <p>{provider === 'system' ? 'Chưa xác minh được cấu hình hệ thống. Vui lòng kiểm tra cấu hình hoặc thử lại.' : 'API Key hoặc model chưa được xác minh hợp lệ. Hãy kiểm tra và nhập lại.'}</p>
+        <p id="project-key-validation-detail" className="atelier-settings-validation-detail">{validationError}</p>
+        <button type="button" className="atelier-settings-btn-save" autoFocus onClick={() => validationDialogRef.current?.close()}>
+          {provider === 'system' ? 'Đã hiểu' : 'Nhập lại API Key'}
+        </button>
+      </dialog>
     </div>
   );
 }

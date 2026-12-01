@@ -1,6 +1,7 @@
 // 1. THƯ VIỆN NỀN TẢNG REACT
 // React: Dựng các màn hình của dự án.
 import React from 'react';
+import { AiSessionProvider } from '../features/ai-sessions/AiSessionContext.jsx';
 
 // 2. THƯ VIỆN BÊN NGOÀI
 
@@ -11,8 +12,8 @@ import ProjectAnalysis from '../features/character-analysis/ProjectAnalysis';
 import ImageGeneration from '../features/image-generation/ImageGeneration';
 // Workspace: Màn hình xử lý và chuẩn hóa ảnh sprite
 import Workspace from '../features/workspace/Workspace';
-// ProjectSavedPresets: Màn hình Thư viện Hồ sơ đã lưu của dự án
-import ProjectSavedPresets from '../features/project-assets/ProjectAssets';
+// ProjectAssets: Màn hình Kho tài nguyên của dự án
+import ProjectAssets from '../features/project-assets/ProjectAssets';
 // GodotTestbed: Màn hình Phòng thử nghiệm chạy thử và xuất chuẩn Godot Engine 4
 import GodotTestbed from '../features/godot-testbed/GodotTestbed';
 // ProjectSettings: Màn hình Cài đặt cấu hình API Key riêng của dự án
@@ -30,10 +31,7 @@ import ProjectSettings from '../features/settings/ProjectSettings';
 export default function ProjectTabs({
   activeTab,
   currentProject,
-  loadedPresetData,
-  isAiEnabled,
   imageGenPrompt,
-  imageGenNegativePrompt,
   imageGenReferenceImage,
   imageGenAnatomyData,
   transferredImageForWorkspace,
@@ -45,13 +43,12 @@ export default function ProjectTabs({
   onSendPromptToImageGen,
   onTransferToWorkspace,
   onTransferToGodot,
-  onLoadPresetToStudio,
   onDeployCharactersToGodot,
   onSelectTab,
-  onAiEnabledChange,
   onResetDeployedFilter
 }) {
   return (
+    <AiSessionProvider key={currentProject.id} projectId={currentProject.id} onSelectTab={onSelectTab}>
     <div hidden={activeTab === 'settings'}>
       <div className="subpage-container">
         <div className="subpage-top-bar">
@@ -67,12 +64,10 @@ export default function ProjectTabs({
         <div hidden={activeTab !== 'analysis'}>
           <ProjectAnalysis
             currentProject={currentProject}
-            loadedPresetData={loadedPresetData}
             isActive={activeTab === 'analysis'}
             onSelectTab={onSelectTab}
             onSendPromptToImageGen={onSendPromptToImageGen}
             onTransferToWorkspace={onTransferToWorkspace}
-            isAiEnabled={isAiEnabled}
           />
         </div>
 
@@ -81,13 +76,11 @@ export default function ProjectTabs({
           <ImageGeneration
             currentProject={currentProject}
             incomingPrompt={imageGenPrompt}
-            incomingNegativePrompt={imageGenNegativePrompt}
             incomingImage={imageGenReferenceImage}
             incomingAnatomyData={imageGenAnatomyData}
             onSelectTab={onSelectTab}
             onTransferToWorkspace={onTransferToWorkspace}
             onTransferToGodot={onTransferToGodot}
-            isAiEnabled={isAiEnabled}
           />
         </div>
 
@@ -101,11 +94,10 @@ export default function ProjectTabs({
           />
         </div>
 
-        {/* Mục 4: Kho tài nguyên dự án (Quản lý hồ sơ, ảnh sprite, đội hình Godot, map nền) */}
+        {/* Mục 4: Kho tài nguyên dự án (Quản lý ảnh sprite, đội hình Godot, map nền) */}
         <div hidden={activeTab !== 'saved_presets'}>
-          <ProjectSavedPresets
+          <ProjectAssets
             currentProject={currentProject}
-            onLoadPresetToStudio={onLoadPresetToStudio}
             onLoadSpriteToWorkspace={onTransferToWorkspace}
             onDeployCharactersToGodot={onDeployCharactersToGodot}
             onTransferToGodot={onTransferToGodot}
@@ -128,10 +120,10 @@ export default function ProjectTabs({
         <div hidden={activeTab !== 'project_settings'}>
           <ProjectSettings
             currentProject={currentProject}
-            onAiEnabledChange={onAiEnabledChange}
           />
         </div>
       </div>
     </div>
+    </AiSessionProvider>
   );
 }

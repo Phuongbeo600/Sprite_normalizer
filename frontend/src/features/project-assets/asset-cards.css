@@ -1,10 +1,10 @@
 /**
  * ============================================================================
- * DARK FANTASY ATELIER — ASSET HUB (PROJECT SAVED PRESETS) STYLESHEET
+ * DARK FANTASY ATELIER — KHO TÀI NGUYÊN DỰ ÁN STYLESHEET
  * ============================================================================
  * Phong cách: 70% Professional Creative Tool + 30% Dark Fantasy Pixel Art
  * Chuẩn mực: Tasteskill 2.5 (Thanh lịch, công thái học, độ tương phản cao)
- * Tính năng: Quản lý Kho Hồ Sơ AI, Ảnh Sprite, Đội Hình Godot, Bản Đồ Nền
+ * Tính năng: Quản lý Ảnh Sprite, Đội Hình Godot, Bản Đồ Nền
  * ============================================================================
  */
 
@@ -90,7 +90,7 @@
 }
 
 /* ============================================================================
-   3. THANH ĐIỀU HƯỚNG 4 TAB PHÂN LOẠI (SEGMENTED TABS)
+   3. THANH ĐIỀU HƯỚNG 3 TAB PHÂN LOẠI (SEGMENTED TABS)
    ============================================================================ */
 .atelier-assets-tabs {
   display: flex;
@@ -210,14 +210,6 @@
   white-space: nowrap;
 }
 
-.atelier-assets-card-concept {
-  font-size: 0.8rem;
-  color: #c084fc;
-  font-weight: 500;
-  line-height: 1.4;
-  margin-top: 4px;
-}
-
 /* Huy hiệu chỉ số giải phẫu */
 .atelier-assets-metrics-row {
   display: flex;
@@ -246,12 +238,6 @@
   background: rgba(99, 102, 241, 0.12);
   border: 1px solid rgba(99, 102, 241, 0.28);
   color: #a5b4fc;
-}
-
-.atelier-assets-metric-pill.rose {
-  background: rgba(244, 63, 94, 0.12);
-  border: 1px solid rgba(244, 63, 94, 0.28);
-  color: #fda4af;
 }
 
 .atelier-assets-metric-pill.neutral {
