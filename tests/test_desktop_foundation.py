@@ -1,7 +1,7 @@
 """
 Kiểm thử tự động cho Giai đoạn 1 — Nền tảng đóng gói và phát hành Desktop:
 - Quản lý đường dẫn tập trung (tách thư mục chương trình vs dữ liệu người dùng, tương thích PyInstaller).
-- Tích hợp SQLite nhúng song song MySQL (đầy đủ 10 bảng, WAL, Foreign Keys, upsert Testbed, nâng cấp không mất dữ liệu).
+- Tích hợp SQLite nhúng song song MySQL (đầy đủ 9 bảng, WAL, Foreign Keys, upsert Testbed, nâng cấp không mất dữ liệu).
 - Bảo mật phát hành: tự sinh JWT Secret bền vững, tắt tài khoản demo ở chế độ Desktop/Prod,
   mã hóa API Key bằng Windows DPAPI và giới hạn mạng/CORS cục bộ.
 - Kiểm tra phụ thuộc `psutil` trong `backend/requirements.txt`.
@@ -109,7 +109,7 @@ class TestDesktopFoundation(unittest.TestCase):
                 self.assertTrue(url.startswith("mysql+pymysql://"))
 
     def test_sqlite_file_full_schema_repositories_upgrade_safety_and_dpapi_keys(self):
-        """Khởi tạo đủ 10 bảng trên tệp SQLite thật, CRUD xuyên suốt repo, bảo toàn dữ liệu khi bootstrap lại."""
+        """Khởi tạo đủ 9 bảng trên tệp SQLite thật, CRUD xuyên suốt repo, bảo toàn dữ liệu khi bootstrap lại."""
         with tempfile.TemporaryDirectory() as tmp:
             db_file = Path(tmp) / "sprite_normalizer.db"
             engine = create_db_engine(f"sqlite:///{db_file.as_posix()}")
@@ -131,12 +131,13 @@ class TestDesktopFoundation(unittest.TestCase):
                             ).fetchall()
                         }
                         expected_tables = {
-                            "users", "projects", "project_character_presets",
+                            "users", "projects",
                             "project_sprites", "sprite_frames",
                             "testbed_maps", "testbed_characters", "testbed_character_frames",
                             "offline_chat_sessions", "offline_chat_messages",
                         }
                         self.assertTrue(expected_tables.issubset(tables))
+                        self.assertNotIn("project_character_presets", tables)
                         user_count = conn.execute(text("SELECT COUNT(*) FROM users;")).scalar()
                         self.assertEqual(user_count, 0)
 

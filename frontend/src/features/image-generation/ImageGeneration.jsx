@@ -2,13 +2,13 @@
 // 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý giao diện và trạng thái)
 // ========================================================
 // React: Quản lý trạng thái tạo ảnh và đồng bộ prompt khi chuyển màn hình.
-import React from 'react';
+import React, { useEffect } from 'react';
 
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI
 // ========================================================
 // lucide-react: Bộ biểu tượng cho biểu mẫu, trạng thái, công tắc AI Local, dịch thuật và thông báo.
-import { Sparkles, RefreshCw, AlertCircle, CheckCircle2, Trash2, Wand2, Lock, ArrowRight, Power, Languages } from "lucide-react";
+import { Sparkles, RefreshCw, AlertCircle, CheckCircle2, Trash2, Wand2, Power, Languages } from "lucide-react";
 
 // ========================================================
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Thành phần giao diện và dữ liệu)
@@ -31,6 +31,8 @@ import AiModeNotice from '../ai-settings/AiModeNotice';
 // ========================================================
 // Kế thừa phong cách Dark Fantasy Atelier từ image-gen-atelier.css
 import './image-gen-atelier.css';
+import { useAiSession } from '../ai-sessions/AiSessionContext.jsx';
+import AiSessionSaveBar from '../ai-sessions/AiSessionSaveBar.jsx';
 
 
 /**
@@ -40,7 +42,6 @@ import './image-gen-atelier.css';
  * @param {Object} props Thuộc tính truyền vào component.
  * @param {Object} props.currentProject Dự án hiện tại đang mở (chứa id, name).
  * @param {string} [props.incomingPrompt] Prompt được chuyển tiếp từ màn hình Phân tích.
- * @param {string} [props.incomingNegativePrompt] Lệnh cấm được chuyển tiếp từ màn hình Phân tích.
  * @param {Function} [props.onSelectTab] Hàm chuyển đổi tab điều hướng.
  * @param {Function} [props.onTransferToWorkspace] Hàm chuyển ảnh sang Xử lý ảnh.
  * @param {Function} [props.onTransferToGodot] Hàm chuyển ảnh sang Thử nghiệm Godot.
@@ -50,18 +51,19 @@ import './image-gen-atelier.css';
 export default function ImageGeneration({
   currentProject,
   incomingPrompt = '',
-  incomingNegativePrompt = '',
   incomingImage = null,
   incomingAnatomyData = null,
   onSelectTab,
   onTransferToWorkspace,
   onTransferToGodot,
-  isAiEnabled = true
 }) {
   const { mode, unavailableMessage } = useAiMode();
+  const aiSession = useAiSession();
   const {
     configStatus,
     checkingConfig,
+    referenceImage,
+    anatomyData,
     prompt,
     handlePromptChange,
     handleApplyEnhancerSuggestion,
@@ -81,9 +83,9 @@ export default function ImageGeneration({
   } = useImageGeneration({
     currentProject,
     incomingPrompt,
-    incomingNegativePrompt,
     incomingImage,
     incomingAnatomyData,
+    restoreRequest: aiSession?.restoreRequest,
   });
 
   const {
@@ -103,6 +105,10 @@ export default function ImageGeneration({
     handleClearSuggestion,
     handleToggleTranslateSuggestion,
   } = useLocalPromptEnhancer({ projectId: currentProject?.id });
+
+  useEffect(() => {
+    if (aiSession?.restoreRequest) handleClearSuggestion();
+  }, [aiSession?.restoreRequest?.token]);
 
   const localStateClass = enhancerStatus.ready
     ? 'ready'
@@ -221,32 +227,18 @@ export default function ImageGeneration({
               )}
             </div>
           )}
-          {!checkingConfig && configStatus && <ImageApiSource config={configStatus} />}
+          <div className="image-api-status-actions">
+            <AiSessionSaveBar
+              prompt={prompt}
+              referenceImage={referenceImage}
+              anatomyData={anatomyData}
+              generatedGallery={generatedGallery}
+              disabled={generating || enhancing || Boolean(translatingDirection)}
+            />
+            {!checkingConfig && configStatus && <ImageApiSource config={configStatus} />}
+          </div>
         </div>
       </div>
-
-      {/* CẢNH BÁO: TÍNH NĂNG AI ĐANG BỊ TẮT TRONG CÀI ĐẶT DỰ ÁN */}
-      {!isAiEnabled && (
-        <div className="atelier-gen-lock-banner">
-          <div className="atelier-gen-lock-content">
-            <Lock size={18} color="#f87171" />
-            <span>
-              <strong>Chế độ an toàn đang bật:</strong> Toàn bộ các cổng gọi API sinh ảnh AI trong dự án này đã bị tạm khóa.
-            </span>
-          </div>
-
-          {onSelectTab && (
-            <button
-              type="button"
-              className="atelier-gen-btn-unlock"
-              onClick={() => onSelectTab('project_settings')}
-            >
-              <span>Vào Cài Đặt Dự Án để mở khóa</span>
-              <ArrowRight size={14} />
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Thông báo lỗi / thành công */}
       {errorMsg && (
@@ -385,19 +377,13 @@ export default function ImageGeneration({
           <button
             type="button"
             className="atelier-gen-btn-submit"
-            disabled={generating || !prompt.trim() || !isAiEnabled}
+            disabled={generating || !prompt.trim()}
             onClick={handleGenerateImage}
-            title={!isAiEnabled ? 'Tính năng AI đang bị khóa trong Cài đặt dự án' : ''}
           >
             {generating ? (
               <>
                 <RefreshCw size={17} className="spin" />
                 <span>Đang kết nối thần lực AI sinh ảnh...</span>
-              </>
-            ) : !isAiEnabled ? (
-              <>
-                <Lock size={17} />
-                <span>Đã Khóa (Tính Năng AI Đang Tắt)</span>
               </>
             ) : (
               <>
@@ -410,6 +396,14 @@ export default function ImageGeneration({
       </div>
 
       </GenerationResultStage>
+      {generatedGallery.length > 1 && <div className="ai-session-result-picker" aria-label="Chọn ảnh kết quả">
+        {generatedGallery.map((image, index) => <button type="button" key={image.id}
+          className="atelier-assets-btn-sub" aria-pressed={index === 0} disabled={generating}
+          onClick={() => { setGeneratedGallery((previous) => [image, ...previous.filter((item) => item.id !== image.id)]); setResultExpanded(true); }}>
+          <img src={image.post_processing?.sheet_data_url || image.data_url} alt="" />
+          <span>{image.saved_sprite_id ? `Ảnh #${image.saved_sprite_id}` : `Kết quả ${index + 1}`}</span>
+        </button>)}
+      </div>}
 
       {/* 3. Modal Phóng To Xem Chi Tiết Ảnh */}
       {modalImage && (

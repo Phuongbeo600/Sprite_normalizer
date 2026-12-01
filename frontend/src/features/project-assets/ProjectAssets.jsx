@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 // ========================================================
 // lucide-react: Bộ biểu tượng kho tài nguyên, chế độ xem lưới/danh sách, tải về, xem chi tiết và xóa
-import { FolderOpen, Bookmark, Image as ImageIcon, Gamepad2, Map as MapIcon, RefreshCw } from "lucide-react";
+import { FolderOpen, Image as ImageIcon, Gamepad2, Map as MapIcon, RefreshCw, Wrench } from "lucide-react";
 
 // ========================================================
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Dữ liệu)
@@ -19,41 +19,39 @@ import { FolderOpen, Bookmark, Image as ImageIcon, Gamepad2, Map as MapIcon, Ref
 
 // Tạo đường dẫn ảnh và tải các danh sách tài nguyên.
 // Dựng cửa sổ chi tiết cho từng loại tài nguyên.
-import { renderPresetDetail, renderSpriteDetail, renderCharacterDetail, renderMapDetail } from './renderAssetDetails';
+import { renderSpriteDetail as SpriteDetailsDialog, renderCharacterDetail, renderMapDetail } from './renderAssetDetails';
 
 // Phiên dữ liệu và thao tác được quản lý trong hook của tính năng.
 import { useProjectAssets } from './useProjectAssets';
-import PresetAssetList from './PresetAssetList';
 import SpriteAssetList from './SpriteAssetList';
+import ProcessedSpriteList from './ProcessedSpriteList';
 import CharacterAssetList from './CharacterAssetList';
 import MapAssetPanel from './MapAssetPanel';
+import AiSessionLibrary from '../ai-sessions/AiSessionLibrary.jsx';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
 // ========================================================
-// Kế thừa phong cách Dark Fantasy Atelier từ presets-atelier.css
-import './presets-atelier.css';
+// Kế thừa phong cách Dark Fantasy Atelier từ assets-atelier.css
+import './assets-atelier.css';
 
 /**
  * Màn hình Kho Tài Nguyên Dự Án (Project Asset Hub) — Dark Fantasy Atelier Edition.
- * Quản lý toàn bộ 4 danh mục dữ liệu được lưu trữ trong MySQL:
- * 1. Hồ Sơ & Prompt AI (project_character_presets)
- * 2. Ảnh Sprite & Sheet (project_sprites, sprite_frames) - Kèm chuyển đổi Lưới 🔲 / Danh sách ☰
- * 3. Đội Hình Nhân Vật Godot (testbed_characters, testbed_character_frames)
- * 4. Bản Đồ Nền Game (testbed_maps)
+ * Quản lý toàn bộ 3 danh mục dữ liệu được lưu trữ trong MySQL:
+ * 1. Ảnh Sprite & Sheet (project_sprites, sprite_frames) - Kèm chuyển đổi Lưới 🔲 / Danh sách ☰
+ * 2. Đội Hình Nhân Vật Godot (testbed_characters, testbed_character_frames)
+ * 3. Bản Đồ Nền Game (testbed_maps)
  * 
  * @param {Object} props Thuộc tính truyền vào component.
  * @param {Object} props.currentProject Dự án hiện tại đang mở (chứa id, name).
- * @param {Function} [props.onLoadPresetToStudio] Nạp ngược preset vào Studio để làm việc tiếp.
  * @param {Function} [props.onLoadSpriteToWorkspace] Nạp ảnh sprite vào Workspace để tiếp tục xử lý.
  * @param {Function} [props.onDeployCharactersToGodot] Nạp danh sách nhân vật vào Godot Testbed.
  * @param {Function} [props.onSelectTab] Chuyển tab điều hướng chính của ứng dụng.
  * @param {boolean} [props.isActive] Trạng thái tab Kho Tài Nguyên đang được chọn hiển thị.
  * @returns {React.ReactElement} Giao diện Kho Tài Nguyên Dự Án.
  */
-export default function ProjectSavedPresets({
+export default function ProjectAssets({
   currentProject,
-  onLoadPresetToStudio,
   onLoadSpriteToWorkspace,
   onDeployCharactersToGodot,
   onTransferToGodot,
@@ -63,14 +61,14 @@ export default function ProjectSavedPresets({
   // ========================================================
   // TRẠNG THÁI TAB CON & CHẾ ĐỘ XEM
   // ========================================================
-  // 'presets' | 'sprites' | 'characters' | 'maps'
+  // 'ai_sessions' | 'sprites' | 'processed_sprites' | 'characters' | 'maps'
   const [activeAssetTab, setActiveAssetTab] = useState('sprites');
   // Chế độ xem của tab Ảnh Sprite: 'grid' (Lưới) | 'list' (Danh sách)
   const [viewMode, setViewMode] = useState('grid');
 
   const {
-    handleLoadPresetToStudio, presets, sprites, characters, mapData, selectedCharIds, setSelectedCharIds, handleDeploySelectedToGodot, loading, error, selectedPreset, setSelectedPreset, selectedSprite, setSelectedSprite, selectedCharacter, setSelectedCharacter, selectedMap, setSelectedMap, copiedPos, copiedNeg, fetchAllAssets, handleOpenInWorkspace, handleOpenInGodot, handleDownloadSprite, handleDeleteSprite, handleDeletePreset, handleDeleteCharacter, handleDeleteMap, handleOpenPresetDetail, handleCopyText
-  } = useProjectAssets({ currentProject, isActive, onLoadPresetToStudio, onLoadSpriteToWorkspace, onDeployCharactersToGodot, onTransferToGodot, onSelectTab });
+    sprites, singleSprites, sheetPacks, characters, mapData, selectedCharIds, setSelectedCharIds, handleDeploySelectedToGodot, loading, error, selectedSprite, setSelectedSprite, selectedCharacter, setSelectedCharacter, selectedMap, setSelectedMap, fetchAllAssets, handleOpenInWorkspace, handleReopenSingleInWorkspace, handleReopenSheetPackInWorkspace, handleOpenInGodot, handleDownloadSprite, handleDeleteSprite, handleDeleteSpriteVariant, handleDeleteCharacter, handleDeleteMap
+  } = useProjectAssets({ currentProject, isActive, onLoadSpriteToWorkspace, onDeployCharactersToGodot, onTransferToGodot, onSelectTab });
 
   return (
     <div className="atelier-assets-root">
@@ -81,10 +79,10 @@ export default function ProjectSavedPresets({
         <div className="atelier-assets-header-title">
           <h2 className="atelier-assets-title-heading">
             <FolderOpen size={22} color="#c084fc" />
-            <span>Kho Tài Nguyên Dự Án (Project Asset Vault)</span>
+            <span>Kho tài nguyên dự án</span>
           </h2>
           <p className="atelier-assets-title-subtext">
-            Quản lý, phân loại và tái sử dụng các dữ liệu đã rèn trong dự án <strong>{currentProject?.name}</strong>.
+            Quản lý, phân loại và tái sử dụng các ảnh đã tạo và xử lý trong dự án.
           </p>
         </div>
 
@@ -96,7 +94,7 @@ export default function ProjectSavedPresets({
           title="Tải lại toàn bộ dữ liệu từ MySQL"
         >
           <RefreshCw size={14} className={loading ? 'spin' : ''} />
-          <span>Làm mới Vault</span>
+          <span>Làm mới</span>
         </button>
       </div>
 
@@ -115,32 +113,36 @@ export default function ProjectSavedPresets({
       )}
 
       {/* ========================================================
-          2. THANH CHUYỂN ĐỔI 4 TAB CON (SEGMENTED TABS)
+          2. THANH CHUYỂN ĐỔI 3 TAB CON (SEGMENTED TABS)
           ======================================================== */}
       <div className="atelier-assets-tabs">
-        {/* Tab 1: Hồ sơ & Prompt */}
-        <button
-          type="button"
-          className={`atelier-assets-tab-btn ${activeAssetTab === 'presets' ? 'active' : ''}`}
-          onClick={() => setActiveAssetTab('presets')}
-        >
-          <Bookmark size={15} color={activeAssetTab === 'presets' ? '#c084fc' : 'currentColor'} />
-          <span>Hồ Sơ &amp; Prompt AI</span>
-          <span className="atelier-assets-tab-badge">{presets.length}</span>
+        <button type="button" className={`atelier-assets-tab-btn ${activeAssetTab === 'ai_sessions' ? 'active' : ''}`}
+          onClick={() => setActiveAssetTab('ai_sessions')}>
+          <FolderOpen size={15} /><span>Phiên làm việc AI</span>
         </button>
-
-        {/* Tab 2: Ảnh Sprite */}
+        {/* Tab 1: Kho Ảnh Tạo (giữ nguyên logic & giao diện hiện tại) */}
         <button
           type="button"
           className={`atelier-assets-tab-btn ${activeAssetTab === 'sprites' ? 'active' : ''}`}
           onClick={() => setActiveAssetTab('sprites')}
         >
           <ImageIcon size={15} color={activeAssetTab === 'sprites' ? '#38bdf8' : 'currentColor'} />
-          <span>Kho Ảnh Sprite</span>
+          <span>Kho Ảnh Tạo</span>
           <span className="atelier-assets-tab-badge">{sprites.length}</span>
         </button>
 
-        {/* Tab 3: Đội Hình Godot */}
+        {/* Tab 2: Kho Ảnh Xử Lý */}
+        <button
+          type="button"
+          className={`atelier-assets-tab-btn ${activeAssetTab === 'processed_sprites' ? 'active' : ''}`}
+          onClick={() => setActiveAssetTab('processed_sprites')}
+        >
+          <Wrench size={15} color={activeAssetTab === 'processed_sprites' ? '#c084fc' : 'currentColor'} />
+          <span>Kho Ảnh Xử Lý</span>
+          <span className="atelier-assets-tab-badge">{singleSprites.length + sheetPacks.length}</span>
+        </button>
+
+        {/* Tab 2: Đội Hình Godot */}
         <button
           type="button"
           className={`atelier-assets-tab-btn ${activeAssetTab === 'characters' ? 'active' : ''}`}
@@ -151,7 +153,7 @@ export default function ProjectSavedPresets({
           <span className="atelier-assets-tab-badge">{characters.length}</span>
         </button>
 
-        {/* Tab 4: Bản Đồ Nền */}
+        {/* Tab 3: Bản Đồ Nền */}
         <button
           type="button"
           className={`atelier-assets-tab-btn ${activeAssetTab === 'maps' ? 'active' : ''}`}
@@ -168,28 +170,41 @@ export default function ProjectSavedPresets({
           ======================================================== */}
 
       {/* --------------------------------------------------------
-          TAB 1: HỒ SƠ & PROMPT AI
+          TAB 1: KHO ẢNH SPRITE & SHEET (LƯỚI / DANH SÁCH)
           -------------------------------------------------------- */}
-      {activeAssetTab === 'presets' && (
-        <PresetAssetList handleDeletePreset={handleDeletePreset} handleLoadPresetToStudio={handleLoadPresetToStudio} handleOpenPresetDetail={handleOpenPresetDetail} loading={loading} onLoadPresetToStudio={onLoadPresetToStudio} presets={presets} />
-      )}
-
-      {/* --------------------------------------------------------
-          TAB 2: KHO ẢNH SPRITE & SHEET (LƯỚI / DANH SÁCH)
-          -------------------------------------------------------- */}
+      {activeAssetTab === 'ai_sessions' && isActive && <AiSessionLibrary onShowSprite={async (id) => {
+        const latest = await fetchAllAssets();
+        const sprite = latest?.find((item) => item.id === id);
+        setActiveAssetTab('sprites');
+        if (sprite) setSelectedSprite(sprite);
+        else alert('Ảnh không còn trong kho hoặc chưa tải được danh sách. Vui lòng thử lại.');
+      }} />}
       {activeAssetTab === 'sprites' && (
-        <SpriteAssetList currentProject={currentProject} handleDeleteSprite={handleDeleteSprite} handleDownloadSprite={handleDownloadSprite} handleOpenInGodot={handleOpenInGodot} handleOpenInWorkspace={handleOpenInWorkspace} loading={loading} onSelectTab={onSelectTab} setSelectedSprite={setSelectedSprite} setViewMode={setViewMode} sprites={sprites} viewMode={viewMode} />
+        <SpriteAssetList currentProject={currentProject} handleDeleteSprite={handleDeleteSprite} handleDownloadSprite={handleDownloadSprite} loading={loading} onSelectTab={onSelectTab} setSelectedSprite={setSelectedSprite} setViewMode={setViewMode} sprites={sprites} viewMode={viewMode} />
+      )}
+      {activeAssetTab === 'processed_sprites' && (
+        <ProcessedSpriteList
+          currentProject={currentProject}
+          singleSprites={singleSprites}
+          sheetPacks={sheetPacks}
+          loading={loading}
+          viewMode={viewMode}
+          setViewMode={setViewMode}
+          onSelectTab={onSelectTab}
+          onReopenSingleInWorkspace={handleReopenSingleInWorkspace}
+          onReopenSheetPackInWorkspace={handleReopenSheetPackInWorkspace}
+        />
       )}
 
       {/* --------------------------------------------------------
-          TAB 3: ĐỘI HÌNH NHÂN VẬT GODOT
+          TAB 2: ĐỘI HÌNH NHÂN VẬT GODOT
           -------------------------------------------------------- */}
       {activeAssetTab === 'characters' && (
         <CharacterAssetList characters={characters} handleDeleteCharacter={handleDeleteCharacter} handleDeploySelectedToGodot={handleDeploySelectedToGodot} loading={loading} onDeployCharactersToGodot={onDeployCharactersToGodot} onSelectTab={onSelectTab} selectedCharIds={selectedCharIds} setSelectedCharIds={setSelectedCharIds} setSelectedCharacter={setSelectedCharacter} />
       )}
 
       {/* --------------------------------------------------------
-          TAB 4: BẢN ĐỒ NỀN GAME (TESTBED MAP)
+          TAB 3: BẢN ĐỒ NỀN GAME (TESTBED MAP)
           -------------------------------------------------------- */}
       {activeAssetTab === 'maps' && (
         <MapAssetPanel handleDeleteMap={handleDeleteMap} loading={loading} mapData={mapData} onSelectTab={onSelectTab} setSelectedMap={setSelectedMap} />
@@ -199,36 +214,25 @@ export default function ProjectSavedPresets({
           4. CÁC CỬA SỔ MODAL XEM CHI TIẾT
           ======================================================== */}
 
-      {/* MODAL 1: CHI TIẾT HỒ SƠ & PROMPT */}
-      {selectedPreset && renderPresetDetail({
-        selectedPreset,
-        copiedPos,
-        copiedNeg,
-        handleCopyText,
-        onLoadPresetToStudio,
-        onClose: () => setSelectedPreset(null)
-      })}
+      {/* MODAL 1: CHI TIẾT ẢNH SPRITE (PHÓNG TO & SO SÁNH) */}
+      {selectedSprite && <SpriteDetailsDialog key={selectedSprite.id}
+        selectedSprite={selectedSprite} projectId={currentProject.id}
+        handleDeleteSpriteVariant={handleDeleteSpriteVariant}
+        handleDownloadSprite={handleDownloadSprite}
+        onLoadSpriteToWorkspace={onLoadSpriteToWorkspace}
+        handleOpenInWorkspace={handleOpenInWorkspace}
+        handleOpenInGodot={handleOpenInGodot}
+        onClose={() => setSelectedSprite(null)}
+      />}
 
-      {/* MODAL 2: CHI TIẾT ẢNH SPRITE (PHÓNG TO & SO SÁNH) */}
-      {selectedSprite && renderSpriteDetail({
-        selectedSprite,
-        projectId: currentProject.id,
-        handleDeleteSprite,
-        handleDownloadSprite,
-        onLoadSpriteToWorkspace,
-        handleOpenInWorkspace,
-        handleOpenInGodot,
-        onClose: () => setSelectedSprite(null)
-      })}
-
-      {/* MODAL 3: CHI TIẾT 15 Ô FRAME CỦA NHÂN VẬT GODOT */}
+      {/* MODAL 2: CHI TIẾT 15 Ô FRAME CỦA NHÂN VẬT GODOT */}
       {selectedCharacter && renderCharacterDetail({
         selectedCharacter,
         onSelectTab,
         onClose: () => setSelectedCharacter(null)
       })}
 
-      {/* MODAL 4: PHÓNG TO BẢN ĐỒ NỀN */}
+      {/* MODAL 3: PHÓNG TO BẢN ĐỒ NỀN */}
       {selectedMap && renderMapDetail({
         selectedMap,
         onClose: () => setSelectedMap(null)

@@ -68,3 +68,21 @@ test('xuất Godot gửi multipart đủ trường và giữ lỗi máy chủ ho
   errorResponse = {ok: false, json: async () => {throw new Error('invalid json');}};
   await assert.rejects(exportGodotArchive(character), {message: 'Không thể đóng gói tài nguyên Godot từ máy chủ.'});
 });
+
+test('đính kèm JWT Bearer token cho các API Testbed khi đã đăng nhập', async (t) => {
+  const prevStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem(key) {
+      return key === 'sprite_current_user' ? JSON.stringify({ access_token: 'jwt-test-token' }) : null;
+    }
+  };
+  t.after(() => { if (prevStorage) globalThis.localStorage = prevStorage; else delete globalThis.localStorage; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (...args) => { calls.push(args); return { ok: true }; });
+  await loadTestbedCharacters(4);
+  await createTestbedCharacter({ project_id: 4, name: 'Knight' });
+  await deleteTestbedCharacter(8, 4);
+  assert.equal(calls[0][1].headers.Authorization, 'Bearer jwt-test-token');
+  assert.equal(calls[1][1].headers.Authorization, 'Bearer jwt-test-token');
+  assert.equal(calls[2][1].headers.Authorization, 'Bearer jwt-test-token');
+});

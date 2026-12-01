@@ -81,13 +81,13 @@ Tại màn hình **Dự án** (màn hình đầu tiên sau khi đăng nhập tà
 - **Tạo dự án:** Bấm nút tạo dự án mới, nhập tên dự án (**tối đa 255 ký tự**) và xác nhận.
 - **Tìm kiếm & đổi chế độ xem:** Gõ tên vào ô *Tìm kiếm bản vẽ dự án theo tên...* để lọc nhanh, hoặc bấm nút chuyển đổi giữa chế độ **Thẻ lưới (Grid)** và **Danh sách (List)**.
 - **Mở dự án:** Nhấp vào thẻ dự án để vào không gian làm việc 6 tab. Muốn quay lại danh sách, bấm nút **← Quay lại danh sách dự án** ở thanh trên cùng.
-- **Xóa dự án:** Bấm nút xóa trên thẻ dự án và xác nhận. **Cảnh báo:** Xóa dự án sẽ xóa vĩnh viễn toàn bộ dữ liệu bên trong (ảnh sprite, bộ frame, nhân vật Godot, bản đồ nền, hồ sơ preset, cấu hình API của dự án đó) và **không thể khôi phục**.
+- **Xóa dự án:** Bấm nút xóa trên thẻ dự án và xác nhận. **Cảnh báo:** Xóa dự án sẽ xóa vĩnh viễn toàn bộ dữ liệu bên trong (ảnh sprite, bộ frame, nhân vật Godot, bản đồ nền, cấu hình API của dự án đó) và **không thể khôi phục**.
 
 ### Dữ liệu dự án, ảnh và nhân vật của tôi được lưu ở đâu?
 
 **Câu hỏi tương tự:** Ảnh tôi tải lên hay tạo ra có bị mất khi tắt trình duyệt không? Ứng dụng lưu dữ liệu vào SQLite hay MySQL?
 
-Mọi dự án, tài khoản, hồ sơ phân tích, ảnh sprite (gốc và đã xử lý), bộ 15 frame, nhân vật Godot, bản đồ nền và lịch sử trò chuyện Trợ Lý AI đều được **lưu cố định trong cơ sở dữ liệu** của hệ thống:
+Mọi dự án, tài khoản, ảnh sprite (gốc và đã xử lý), bộ 15 frame, nhân vật Godot, bản đồ nền và lịch sử trò chuyện Trợ Lý AI đều được **lưu cố định trong cơ sở dữ liệu** của hệ thống:
 - **Mặc định dễ dùng:** Lưu tại tệp SQLite cục bộ `sprite_normalizer.db` ngay trong thư mục dự án (chạy ngay không cần cài đặt máy chủ CSDL riêng).
 - **Chế độ máy chủ (khi cấu hình `SPRITE_DB_BACKEND=mysql`):** Lưu trong cơ sở dữ liệu MySQL theo cấu hình `.env`.
 

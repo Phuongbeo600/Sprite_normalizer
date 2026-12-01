@@ -27,7 +27,8 @@ from PIL import Image
 # Schemas xác thực mới tách từ auth.py
 from backend.schemas.auth import LoginRequest, RegisterRequest, UpdateProfileRequest
 # Schemas dự án mới tách từ projects.py
-from backend.schemas.project import ProjectApiConfigRequest, SaveCharacterPresetRequest
+from backend.schemas.project import ProjectApiConfigRequest, ProjectTestConnectionRequest
+from backend.api.v1.projects import projects_router
 # sprites router & helpers
 from backend.api.v1.sprites import (
     get_sprite_repository,
@@ -55,7 +56,7 @@ class TestApiV1SchemasC53(unittest.TestCase):
     """
     Bộ kiểm thử đơn vị cho các Pydantic DTOs/Schemas được tách từ Router (U-11):
     - Auth Schemas: LoginRequest, RegisterRequest, UpdateProfileRequest.
-    - Project Schemas: ProjectApiConfigRequest, SaveCharacterPresetRequest.
+    - Project Schemas: ProjectApiConfigRequest, ProjectTestConnectionRequest.
     """
 
     def test_auth_schemas(self):
@@ -73,19 +74,24 @@ class TestApiV1SchemasC53(unittest.TestCase):
 
     def test_project_schemas(self):
         """Kiểm tra khởi tạo và giá trị mặc định của Project Schemas."""
-        cfg = ProjectApiConfigRequest()
-        self.assertEqual(cfg.api_provider, "gemini")
-        self.assertEqual(cfg.openai_base_url, "https://api.openai.com/v1")
-        self.assertIsNone(cfg.ai_enabled)
+        cfg = ProjectApiConfigRequest(image_gen_source="system")
+        self.assertIsNone(cfg.api_provider)
+        self.assertEqual(cfg.image_gen_source, "system")
 
-        preset = SaveCharacterPresetRequest(
-            name="Preset 1",
-            new_character_concept="Chiến binh",
-            positive_prompt="warrior knight",
-            negative_prompt="modern, 3D"
-        )
-        self.assertEqual(preset.name, "Preset 1")
-        self.assertEqual(preset.stature_rule, "Bằng nhân vật gốc (Tỷ lệ chuẩn)")
+        connection = ProjectTestConnectionRequest(image_gen_source="gemini")
+        self.assertEqual(connection.image_gen_source, "gemini")
+        self.assertIsNone(connection.api_key)
+        self.assertIsNone(connection.model)
+
+    def test_project_routes_exclude_legacy_character_presets(self):
+        """Router giữ cấu hình API và CRUD dự án sau khi bỏ bốn endpoint preset."""
+        routes = {(route.path, method) for route in projects_router.routes for method in route.methods}
+        self.assertFalse(any("character-presets" in path for path, _ in routes))
+        self.assertIn(("/projects/{project_id}/api-config", "GET"), routes)
+        self.assertIn(("/projects/{project_id}/api-config", "POST"), routes)
+        self.assertIn(("/projects/{project_id}/test-connection", "POST"), routes)
+        self.assertIn(("/projects/{project_id}", "DELETE"), routes)
+
 
 
 class TestSpriteRouterRefactoringC53(unittest.TestCase):

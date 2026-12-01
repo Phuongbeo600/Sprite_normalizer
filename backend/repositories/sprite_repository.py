@@ -3,6 +3,8 @@
 # ========================================================
 # hashlib: Băm dữ liệu SHA-256 để định danh duy nhất và chống trùng lặp ảnh
 import hashlib
+# json: Đọc metadata để dọn đúng dữ liệu thuộc phiên bản bị xoá.
+import json
 # typing: Định nghĩa các kiểu danh sách, từ điển, tùy chọn
 from typing import List, Optional, Dict, Any
 
@@ -19,6 +21,8 @@ from sqlalchemy.orm import Session
 # ========================================================
 # BaseRepository: Lớp cơ sở trừu tượng
 from .base import BaseRepository
+# AiSessionRepository: Gỡ liên kết và cảnh báo khi xóa ảnh đang được phiên AI sử dụng
+from .ai_session_repository import AiSessionRepository
 # safe_json_dumps: Chuyển đổi an toàn đối tượng/từ điển sang chuỗi JSON
 from .serializers import safe_json_dumps
 
@@ -158,7 +162,7 @@ class SpriteRepository(BaseRepository):
         db.commit()
         return result.rowcount > 0
 
-    def get_sprites_by_project(self, db: Session, project_id: int) -> List[Dict[str, Any]]:
+    def get_sprites_by_project(self, db: Session, project_id: int, sprite_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """
         Lấy danh sách các tấm ảnh sprite của dự án (kèm thông tin trạng thái, thư mục và số lượng frame con).
         """
@@ -181,9 +185,10 @@ class SpriteRepository(BaseRepository):
                 (SELECT COUNT(*) FROM sprite_frames WHERE sprite_id = project_sprites.id) AS frame_count
             FROM project_sprites
             WHERE project_id = :project_id
+              AND (:sprite_id IS NULL OR id = :sprite_id)
             ORDER BY id DESC;
         """)
-        rows = db.execute(sql, {"project_id": project_id}).mappings().all()
+        rows = db.execute(sql, {"project_id": project_id, "sprite_id": sprite_id}).mappings().all()
         return [dict(r) for r in rows]
 
     def _replace_sprite_frames(
@@ -462,11 +467,89 @@ class SpriteRepository(BaseRepository):
         row = db.execute(sql, {"id": sprite_id, "project_id": project_id}).mappings().first()
         return dict(row) if row else None
 
+    _ai_session_repo = AiSessionRepository()
+
+    def list_ai_sessions_using_sprite(self, db: Session, project_id: int, sprite_id: int) -> List[Dict[str, Any]]:
+        """Liệt kê các phiên AI trong dự án đang tham chiếu sprite này (ảnh tham chiếu hoặc ảnh kết quả)."""
+        return self._ai_session_repo.list_sessions_using_sprite(db, project_id, sprite_id)
+
+    @staticmethod
+    def _build_ai_session_warning(affected_sessions: List[Dict[str, Any]], variant: Optional[str], deleted: bool) -> Optional[str]:
+        """Tạo thông báo cảnh báo tiếng Việt khi thao tác xóa ảnh ảnh hưởng tới phiên AI đã lưu."""
+        if not affected_sessions:
+            return None
+        names = ", ".join(item["name"] for item in affected_sessions[:3])
+        extra = f" và {len(affected_sessions) - 3} phiên khác" if len(affected_sessions) > 3 else ""
+        if deleted:
+            return f"Ảnh đã được gỡ khỏi {len(affected_sessions)} phiên AI ({names}{extra}); các phiên vẫn được giữ nguyên."
+        if variant == "raw":
+            return f"Đã gỡ ảnh tham chiếu gốc khỏi {len(affected_sessions)} phiên AI ({names}{extra}); các phiên vẫn được giữ nguyên."
+        return f"Đã xóa bản đã xử lý/frame đang liên kết với {len(affected_sessions)} phiên AI ({names}{extra}); bản ảnh gốc vẫn được giữ."
+
+    def delete_sprite_variant(self, db: Session, sprite_id: int, project_id: int, variant: str) -> Dict[str, Any]:
+        """Xoá nguyên tử một phiên bản; giữ bản còn lại, không để bản ghi rỗng và không xóa ngược phiên AI."""
+        if variant not in {"raw", "processed"}:
+            raise ValueError("Loại ảnh cần xoá không hợp lệ.")
+        try:
+            lock = " FOR UPDATE" if db.get_bind().dialect.name == "mysql" else ""
+            row = db.execute(text("SELECT raw_image_data, processed_image_data, processing_metadata "
+                                  "FROM project_sprites WHERE id=:id AND project_id=:project_id" + lock),
+                             {"id": sprite_id, "project_id": project_id}).mappings().first()
+            if not row or row[f"{variant}_image_data"] is None:
+                raise LookupError("Không tìm thấy phiên bản ảnh trong dự án.")
+            all_affected = self._ai_session_repo.list_sessions_using_sprite(db, project_id, sprite_id)
+            other = "processed" if variant == "raw" else "raw"
+            deleted = row[f"{other}_image_data"] is None
+            params = {"id": sprite_id, "project_id": project_id}
+            if variant == "processed" or deleted:
+                db.execute(text("DELETE FROM sprite_frames WHERE sprite_id=:id"), {"id": sprite_id})
+            if deleted:
+                self._ai_session_repo.detach_sprite_references_in_tx(db, project_id, sprite_id, clear_reference_only=False)
+                db.execute(text("DELETE FROM project_sprites WHERE id=:id AND project_id=:project_id"), params)
+                sprite = None
+                affected = all_affected
+            else:
+                metadata = row["processing_metadata"] or {}
+                if isinstance(metadata, str):
+                    metadata = json.loads(metadata)
+                metadata = dict(metadata)
+                if variant == "raw":
+                    self._ai_session_repo.detach_sprite_references_in_tx(db, project_id, sprite_id, clear_reference_only=True)
+                    metadata.pop("file_hash", None)
+                    assignment = "raw_image_data=NULL, file_hash=NULL"
+                    affected = [item for item in all_affected if item["usage"] in ("reference", "both")]
+                else:
+                    metadata["frame_count"] = 0
+                    metadata.pop("post_processing_status", None)
+                    metadata.pop("post_processing_message", None)
+                    assignment = "processed_image_data=NULL, status='raw'"
+                    affected = [item for item in all_affected if item["usage"] in ("output", "both")]
+                params["metadata"] = safe_json_dumps(metadata)
+                db.execute(text("UPDATE project_sprites SET " + assignment +
+                                ", processing_metadata=:metadata WHERE id=:id AND project_id=:project_id"), params)
+                sprite = self.get_sprites_by_project(db, project_id, sprite_id)[0]
+            db.commit()
+            result: Dict[str, Any] = {"deleted": deleted, "sprite": sprite, "affected_ai_sessions": affected}
+            warning = self._build_ai_session_warning(affected, variant, deleted)
+            if warning:
+                result["warning"] = warning
+            return result
+        except Exception:
+            db.rollback()
+            raise
+
     def delete_sprite(self, db: Session, sprite_id: int, project_id: int) -> bool:
         """
-        Xóa vĩnh viễn tấm ảnh sprite khỏi CSDL (Tự động xóa các khung cắt rời trong sprite_frames nhờ ON DELETE CASCADE).
+        Xóa vĩnh viễn tấm ảnh sprite khỏi CSDL, đồng thời gỡ liên kết an toàn khỏi các phiên AI
+        mà không xóa ngược phiên làm việc.
         """
-        sql = text("DELETE FROM project_sprites WHERE id = :id AND project_id = :project_id;")
-        result = db.execute(sql, {"id": sprite_id, "project_id": project_id})
-        db.commit()
-        return result.rowcount > 0
+        try:
+            self._ai_session_repo.detach_sprite_references_in_tx(db, project_id, sprite_id, clear_reference_only=False)
+            db.execute(text("DELETE FROM sprite_frames WHERE sprite_id = :id;"), {"id": sprite_id})
+            sql = text("DELETE FROM project_sprites WHERE id = :id AND project_id = :project_id;")
+            result = db.execute(sql, {"id": sprite_id, "project_id": project_id})
+            db.commit()
+            return result.rowcount > 0
+        except Exception:
+            db.rollback()
+            raise

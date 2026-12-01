@@ -28,6 +28,14 @@ from .metrics.anatomy_mapping import (
     extract_raw_anatomy_metrics,
     map_anatomical_proportions,
 )
+# Tiện ích chuẩn hóa tên thuần túy dùng chung
+from .naming import (
+    AI_SESSION_NAME_MAX_LENGTH,
+    PROJECT_NAME_MAX_LENGTH,
+    DuplicateNameError,
+    name_comparison_key,
+    normalize_display_name,
+)
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -52,4 +60,10 @@ __all__ = [
     "build_anatomical_description",
     "extract_raw_anatomy_metrics",
     "map_anatomical_proportions",
+    # Naming
+    "AI_SESSION_NAME_MAX_LENGTH",
+    "PROJECT_NAME_MAX_LENGTH",
+    "DuplicateNameError",
+    "name_comparison_key",
+    "normalize_display_name",
 ]

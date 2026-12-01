@@ -52,7 +52,7 @@ export function mountHook(file, exportName, initialProps, globals = {}, override
       module, exports: module.exports, console, File, Blob, AbortController, URL,
       setTimeout, clearTimeout, ...globals,
       require(id) {
-        if (id === 'react') return react;
+        if (id === 'react') return { ...react, ...overrides.react };
         if (id in overrides) return overrides[id];
         const base = resolve(dirname(path), id);
         return load(/\.(js|jsx)$/.test(base) ? base : `${base}.js`);

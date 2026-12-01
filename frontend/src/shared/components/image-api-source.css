@@ -29,6 +29,15 @@
   gap: 8px;
   max-width: 100%;
 }
+.image-api-status-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
 @media (max-width: 768px) {
   .image-api-status { align-items: flex-start; }
+  .image-api-status-actions { justify-content: flex-start; }
 }

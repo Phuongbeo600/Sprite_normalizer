@@ -38,15 +38,12 @@ from backend.services.project_service import ProjectService
 class AiCredentialsService:
     """
     Dịch vụ Hợp Nhất Phân Giải Thông Tin Xác Thực AI (AI Credentials & Status Resolver).
-    
+
     Quy tắc nghiệp vụ chuẩn hóa:
     1. Thứ tự ưu tiên thông tin xác thực:
        - Mức 1: Khóa API, Provider hoặc Base URL truyền trực tiếp từ Client.
-       - Mức 2: Cấu hình lưu trữ trong CSDL MySQL của Dự án (nếu có `project_id`).
+       - Mức 2: Cấu hình lưu trữ trong CSDL của Dự án (nếu có `project_id`).
        - Mức 3: Biến môi trường hệ thống toàn cục (`.env` / `os.getenv`).
-    2. Trạng thái `ai_enabled`:
-       - Mặc định là `True`.
-       - Nếu có `project_id`, tra cứu CSDL MySQL; nếu cờ `ai_enabled` là `False` thì trả về `False`.
     """
 
     @staticmethod
@@ -80,7 +77,7 @@ class AiCredentialsService:
         @returns {Tuple[Optional[str], str, Optional[str]]} (api_key, provider, base_url).
         """
         if scope == "image_gen":
-            config = cls.resolve_image_configuration(project_id, api_key, provider, base_url, db=db, project_service=project_service)
+            config = cls.resolve_image_configuration(project_id, api_key, provider, db=db, project_service=project_service)
             return config["api_key"], config["provider"], config["base_url"]
 
         # Cấu hình nghiệp vụ được ưu tiên trước CSDL; tham số trực tiếp vẫn đứng đầu.
@@ -125,49 +122,6 @@ class AiCredentialsService:
         return eff_key, clean_provider, clean_base
 
     @classmethod
-    def is_ai_enabled(
-        cls,
-        project_id: Optional[int],
-        db: Optional[Session] = None,
-        project_service: Optional[ProjectService] = None,
-        scope: str = "general",
-    ) -> bool:
-        """
-        Kiểm tra cờ kích hoạt AI của một dự án (mặc định True nếu không cấu hình hoặc không có project_id).
-
-        @param {Optional[int]} project_id Mã dự án.
-        @param {Optional[Session]} db Phiên CSDL tùy chọn.
-        @param {Optional[ProjectService]} project_service Đối tượng ProjectService tùy chọn.
-        @param {str} scope Nghiệp vụ được phép dùng khóa máy chủ để vượt cờ AI của dự án.
-        @returns {bool} True nếu tính năng AI đang được bật, ngược lại False.
-        """
-        # Khóa máy chủ cho nghiệp vụ hiện tại cho phép dùng AI dù cờ dự án đang tắt.
-        env_keys = [cls._scope_value(scope, "API_KEY")]
-        fallback_provider = (cls._scope_value(scope, "AI_PROVIDER") or os.getenv("AI_PROVIDER", "gemini")).strip().lower()
-        env_keys.append(os.getenv("OPENAI_API_KEY" if fallback_provider == "openai" else "GEMINI_API_KEY", ""))
-        if scope != "image_gen" and any(key and key.strip() and not any(marker in key.lower() for marker in (
-            "your-", "your_", "cua_ban", "của_bạn", "placeholder",
-        )) for key in env_keys):
-            return True
-        if not project_id:
-            return True
-
-        try:
-            service = project_service or ProjectService()
-            if db is not None:
-                cfg = service.get_api_config(db, project_id)
-            else:
-                with SessionLocal() as session:
-                    cfg = service.get_api_config(session, project_id)
-
-            if cfg and cfg.get("ai_enabled") is False:
-                return False
-        except Exception:
-            pass
-
-        return True
-
-    @classmethod
     def resolve_model(
         cls,
         provider: Optional[str] = None,
@@ -181,7 +135,7 @@ class AiCredentialsService:
         """
         Xác định tên mô hình hiệu dụng theo thứ tự ưu tiên:
         1. Model truyền trực tiếp từ Client.
-        2. Model lưu trong CSDL của Dự án (vision_model, image_gen_model, chat_model).
+        2. Model cấu hình theo nghiệp vụ trong biến môi trường.
         3. Biến môi trường hệ thống (GEMINI_MODEL hoặc OPENAI_MODEL).
 
         @param {Optional[str]} provider Nhà cung cấp AI ('gemini' hoặc 'openai').
@@ -193,47 +147,19 @@ class AiCredentialsService:
         @param {str} scope Nghiệp vụ chat, analysis hoặc general để chọn mô hình riêng.
         @returns {Optional[str]} Tên mô hình hiệu dụng hoặc None nếu để mặc định theo Provider.
         """
-        # 1. Ưu tiên model truyền trực tiếp
+        if scope == "image_gen" or model_type == "image_gen":
+            return cls.resolve_image_configuration(
+                project_id, provider=provider, model=model, db=db, project_service=project_service)["model"]
+
+        # 1. Ưu tiên model truyền trực tiếp cho các nghiệp vụ khác.
         if model and model.strip():
             return model.strip()
 
-        if scope == "image_gen":
-            try:
-                return cls.resolve_image_configuration(project_id, provider=provider, db=db, project_service=project_service)["model"]
-            except Exception as exc:
-                # Model là tùy chọn: khi không đọc được CSDL, giữ mặc định của provider.
-                logging.warning("Không thể đọc mô hình tạo ảnh của dự án: %s", type(exc).__name__)
-                return None
-
-        # Mô hình nghiệp vụ đi cùng khóa và địa chỉ nghiệp vụ, trước cấu hình dự án.
+        # Mô hình nghiệp vụ đi cùng khóa và địa chỉ nghiệp vụ trong môi trường.
         scoped_provider = cls._scope_value(scope, "AI_PROVIDER")
         scoped_model = cls._scope_value(scope, "MODEL")
         if scoped_model and (not provider or not scoped_provider or provider.strip().lower() == scoped_provider.lower()):
             return scoped_model
-
-        # 2. Ưu tiên model cấu hình trong CSDL dự án
-        if project_id:
-            try:
-                service = project_service or ProjectService()
-                cfg = None
-                if db is not None:
-                    cfg = service.get_api_config(db, project_id)
-                else:
-                    with SessionLocal() as session:
-                        cfg = service.get_api_config(session, project_id)
-
-                if cfg:
-                    key_map = {
-                        "vision": "vision_model",
-                        "image_gen": "image_gen_model",
-                        "chat": "chat_model"
-                    }
-                    col_key = key_map.get(model_type, "vision_model")
-                    saved_model = cfg.get(col_key)
-                    if saved_model and saved_model.strip():
-                        return saved_model.strip()
-            except Exception:
-                pass
 
         # 3. Biến môi trường hệ thống
         clean_provider = (provider or os.getenv("AI_PROVIDER", "gemini")).lower().strip()
@@ -243,70 +169,93 @@ class AiCredentialsService:
 
     @classmethod
     def resolve_image_configuration(
-        cls, project_id=None, api_key=None, provider=None, base_url=None, model=None,
-        db=None, project_service=None,
+        cls, project_id=None, api_key=None, provider=None, model=None,
+        db=None, project_service=None, source=None, project_config=None,
     ) -> dict:
-        """Phân giải tạo ảnh: tham số trực tiếp, key dự án, rồi mặc định hệ thống.
+        """Đọc một bộ cấu hình tạo ảnh theo nguồn rõ ràng, không ghép nguồn hay tự chuyển khi thiếu.
 
-        @param project_id Mã dự án cần đọc cấu hình riêng.
-        @param api_key, provider, base_url, model Các giá trị ghi đè trực tiếp.
-        @param db, project_service Phiên CSDL và dịch vụ dự án tùy chọn.
-        @returns Bộ cấu hình nội bộ có khóa bí mật, mô hình và nguồn cấu hình.
+        @param source Nguồn system/gemini/openai dùng để xem trước; bỏ trống dùng lựa chọn đã lưu.
+        @param project_config Cấu hình ứng viên khi kiểm tra trước lưu, chưa ghi vào CSDL.
+        @returns Cấu hình nội bộ và lý do chưa sẵn sàng; không gửi key thật ra giao diện.
         """
-        config = {}
-        if project_id:
-            service = project_service or ProjectService()
-            if db is not None:
-                config = service.get_api_config(db, project_id) or {}
-            else:
-                with SessionLocal() as session:
-                    config = service.get_api_config(session, project_id) or {}
+        config = project_config
+        if config is None:
+            config = {}
+            if project_id:
+                service = project_service or ProjectService()
+                if db is not None:
+                    config = service.get_api_config(db, project_id)
+                else:
+                    with SessionLocal() as session:
+                        config = service.get_api_config(session, project_id)
+        selected_source = source or config.get("image_gen_source") or "system"
+        if selected_source not in {"system", "gemini", "openai"}:
+            raise ValueError("Nguồn cấu hình tạo ảnh không được hỗ trợ.")
 
-        # Chỉ key đã lưu của provider đang chọn mới được coi là cấu hình riêng.
-        system_provider = (os.getenv("IMAGE_GEN_PROVIDER") or os.getenv("AI_PROVIDER", "gemini")).strip().lower()
-        project_provider = (provider or config.get("api_provider") or system_provider).strip().lower()
-        project_key = (config.get(f"_{project_provider}_raw_key") or "").strip()
-        source = "request" if api_key and api_key.strip() else "project" if project_key else "system"
-        effective_provider = (provider or (project_provider if project_key else system_provider)).strip().lower()
-        matches_system = effective_provider == system_provider
-        legacy_key = {"openai": "OPENAI_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN"}.get(effective_provider, "GEMINI_API_KEY")
-        system_key = (os.getenv("IMAGE_GEN_API_KEY", "").strip() if matches_system else "") or os.getenv(legacy_key, "").strip()
-        if effective_provider == "cloudflare":
-            # Token riêng không bị thay bằng IMAGE_GEN_API_KEY cũ của OpenAI/Gemini.
-            system_key = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
-        key = (api_key or "").strip() or project_key or system_key
-
-        # Không ghép key dự án với địa chỉ hay model của một provider hệ thống khác.
-        if source in {"request", "project"}:
-            resolved_base = base_url or (config.get("openai_base_url") if project_key else None)
-            resolved_model = model or (config.get("image_gen_model") if project_key else None)
+        if selected_source == "system":
+            effective_provider = os.getenv("IMAGE_GEN_PROVIDER", "").strip().lower()
+            key = os.getenv("IMAGE_GEN_API_KEY", "").strip()
+            resolved_model = os.getenv("IMAGE_GEN_MODEL", "").strip()
+            if effective_provider == "cloudflare":
+                key = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+                resolved_model = os.getenv("CLOUDFLARE_MODEL_ID", "").strip() or resolved_model
+            config_source = "system"
         else:
-            resolved_base = base_url or (os.getenv("IMAGE_GEN_BASE_URL") if matches_system else None)
-            resolved_model = model or (os.getenv("IMAGE_GEN_MODEL") if matches_system else None)
-        if effective_provider == "openai" and not resolved_base:
-            resolved_base = os.getenv("OPENAI_BASE_URL") if source == "system" else None
-            resolved_base = resolved_base or "https://api.openai.com/v1"
-        if effective_provider == "cloudflare":
-            resolved_model = model or os.getenv("CLOUDFLARE_MODEL_ID", "").strip() or resolved_model
-            resolved_base = None  # REST endpoint Cloudflare được adapter xây dựng từ Account ID.
-        clean_model = resolved_model.strip() if resolved_model and resolved_model.strip() else None
-        # Không đưa khóa nhập nhầm vào model xuống giao diện hoặc thông báo lỗi.
-        if clean_model and (clean_model.startswith(("sk-", "AIza")) or clean_model == key):
-            raise ValueError(
-                "Cấu hình model tạo ảnh không hợp lệ: IMAGE_GEN_MODEL phải là tên model, không phải API key. "
-                "Hãy nhập API key vào IMAGE_GEN_API_KEY."
-            )
-        if effective_provider == "gemini" and key and key.startswith("sk-"):
-            raise ValueError(
-                "IMAGE_GEN_PROVIDER đang là gemini nhưng key có dạng OpenAI. "
-                "Nếu dùng OpenAI hoặc dịch vụ tương thích, hãy đặt IMAGE_GEN_PROVIDER=openai "
-                "và IMAGE_GEN_BASE_URL theo dịch vụ của bạn."
-            )
+            effective_provider = selected_source
+            key = (config.get(f"_{selected_source}_raw_key") or "").strip()
+            resolved_model = (config.get(f"{selected_source}_image_gen_model") or "").strip()
+            config_source = "project"
+
+        # Tham số gọi trực tiếp chỉ dùng trọn bộ key/provider/model, không mượn từ nguồn đã lưu.
+        if api_key and api_key.strip():
+            effective_provider = (provider or "").strip().lower()
+            key = api_key.strip()
+            resolved_model = (model or "").strip()
+            config_source = "request"
+        elif provider or model:
+            # Không gửi secret đã lưu tới endpoint hoặc bộ cấu hình bị request thay đổi.
+            if ((provider and provider.strip().lower() != effective_provider)
+                    or (model and model.strip() != resolved_model)):
+                raise ValueError("Không được ghi đè cấu hình đã lưu. Hãy chọn và lưu nguồn trong Cài đặt dự án.")
+
+        from backend.providers.image_gen.factory import ImageGenProviderFactory
+        image_provider = ImageGenProviderFactory.get_provider(effective_provider)
+        # Địa chỉ tạo ảnh cố định trong provider; không đọc từ env, request hoặc dự án.
+        resolved_base = getattr(image_provider, "DEFAULT_BASE_URL", None)
+        if resolved_model and (resolved_model.startswith(("sk-", "AIza")) or resolved_model == key):
+            raise ValueError("Cấu hình IMAGE_GEN_MODEL/model tạo ảnh không hợp lệ: hãy nhập tên model, không phải API key.")
+        if effective_provider == "gemini" and key.startswith("sk-"):
+            raise ValueError("IMAGE_GEN_PROVIDER/nhà cung cấp đang là gemini nhưng key có dạng OpenAI. Hãy chọn đúng nhà cung cấp.")
+        missing = []
+        if not key:
+            missing.append("API Key")
+        if not resolved_model:
+            missing.append("model tạo ảnh")
+        if effective_provider == "cloudflare" and not os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip():
+            missing.append("CLOUDFLARE_ACCOUNT_ID")
         return {
             "api_key": key or None, "provider": effective_provider,
-            "base_url": resolved_base.strip() if resolved_base else None,
-            "model": clean_model,
-            "config_source": source if key else "missing",
-            "ready": bool(key) and (effective_provider != "cloudflare" or bool(
-                os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and clean_model)),
+            "base_url": resolved_base, "model": resolved_model or None,
+            "config_source": config_source if key else "missing",
+            "image_gen_source": selected_source, "ready": not missing,
+            "configuration_error": "Chưa cấu hình " + ", ".join(missing) + "." if missing else None,
         }
+
+    @classmethod
+    def test_image_configuration(cls, config: dict) -> dict:
+        """Kiểm tra metadata của đúng bộ cấu hình, không sinh ảnh và không lưu key."""
+        if not config["ready"]:
+            return {"status": "error", "message": config["configuration_error"], "provider": config["provider"]}
+        if config["provider"] in {"openai", "gemini"}:
+            from backend.providers.factory import AiProviderFactory
+            checker = AiProviderFactory.get_provider(config["provider"])
+        else:
+            from backend.providers.image_gen.factory import ImageGenProviderFactory
+            checker = ImageGenProviderFactory.get_provider(config["provider"])
+            if not callable(getattr(checker, "test_connection", None)):
+                return {"status": "error", "provider": config["provider"],
+                        "message": "Nhà cung cấp này chưa hỗ trợ kiểm tra kết nối trước khi lưu."}
+        ok, message = checker.test_connection(
+            api_key=config["api_key"], base_url=config["base_url"], model=config["model"])
+        return {"status": "success" if ok else "error", "message": message,
+                "provider": config["provider"], "model": config["model"]}

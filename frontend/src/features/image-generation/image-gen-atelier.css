@@ -26,6 +26,8 @@
    2. THANH TIÊU ĐỀ & TRẠNG THÁI KẾT NỐI (HEADER BANNER)
    ============================================================================ */
 .atelier-gen-header {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -115,53 +117,7 @@
 }
 
 /* ============================================================================
-   3. CẢNH BÁO TÍNH NĂNG AI BỊ KHÓA (AI DISABLED BANNER)
-   ============================================================================ */
-.atelier-gen-lock-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 20px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(24, 17, 44, 0.9) 100%);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
-  box-shadow: 0 4px 16px rgba(239, 68, 68, 0.1);
-  flex-wrap: wrap;
-}
-
-.atelier-gen-lock-content {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.825rem;
-  line-height: 1.45;
-}
-
-.atelier-gen-btn-unlock {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 8px;
-  background: rgba(239, 68, 68, 0.2);
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  color: #fecaca;
-  font-size: 0.775rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.atelier-gen-btn-unlock:hover {
-  background: rgba(239, 68, 68, 0.35);
-  color: #ffffff;
-  border-color: rgba(239, 68, 68, 0.7);
-}
-
-/* ============================================================================
-   4. THÔNG BÁO TRẠNG THÁI (STATUS ALERTS)
+   3. THÔNG BÁO TRẠNG THÁI (STATUS ALERTS)
    ============================================================================ */
 .atelier-gen-alert {
   display: flex;

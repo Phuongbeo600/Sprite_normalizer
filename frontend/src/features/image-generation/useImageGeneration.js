@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from 'react';
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Giao tiếp backend & hook dịch 2 chiều)
 import { requestImageGenerationStatus, requestGenerateImages } from './imageGenerationApi';
 import { useAiMode } from '../ai-settings/useAiMode';
+import { anatomyFromSession } from '../ai-sessions/sessionData.js';
 import {
   useBidirectionalTranslation,
   resolveEnglishPromptFromCache,
@@ -18,9 +19,9 @@ import {
 export function useImageGeneration({
   currentProject,
   incomingPrompt,
-  incomingNegativePrompt,
   incomingImage,
   incomingAnatomyData,
+  restoreRequest = null,
 }) {
   const { mode } = useAiMode();
   // Trạng thái cấu hình API Key đọc từ hệ thống (0 Token)
@@ -29,8 +30,6 @@ export function useImageGeneration({
 
   // Form nhập liệu
   const [prompt, setPrompt] = useState(incomingPrompt || '');
-  const [negativePrompt, setNegativePrompt] = useState(incomingNegativePrompt || '');
-  const [selectedPreset, setSelectedPreset] = useState('');
 
   // Ảnh mẫu tham chiếu (dạng Base64 Data URL để gửi kèm prompt cho AI)
   const [referenceImage, setReferenceImage] = useState(null);
@@ -41,6 +40,7 @@ export function useImageGeneration({
   // Trạng thái sinh ảnh
   const [generating, setGenerating] = useState(false);
   const generationRequest = useRef(null);
+  const imageRevision = useRef(0);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -76,6 +76,7 @@ export function useImageGeneration({
 
   // Đồng bộ ảnh mẫu tham chiếu nếu được chuyển từ Studio sang
   useEffect(() => {
+    const revision = ++imageRevision.current;
     if (incomingImage) {
       if (typeof incomingImage === 'string') {
         setReferenceImage(incomingImage);
@@ -83,6 +84,7 @@ export function useImageGeneration({
       } else if (incomingImage instanceof File || incomingImage instanceof Blob) {
         convertFileToDataUrl(incomingImage)
           .then((dataUrl) => {
+            if (revision !== imageRevision.current) return;
             setReferenceImage(dataUrl);
             setReferenceImageName(incomingImage.name || 'Ảnh sprite mẫu tham chiếu');
           })
@@ -98,13 +100,6 @@ export function useImageGeneration({
     }
   }, [incomingPrompt]);
 
-  // Cập nhật lệnh cấm (negative prompt) nếu có dữ liệu chuyển sang
-  useEffect(() => {
-    if (incomingNegativePrompt && incomingNegativePrompt.trim()) {
-      setNegativePrompt(incomingNegativePrompt.trim());
-    }
-  }, [incomingNegativePrompt]);
-
   // Đồng bộ số đo giải phẫu khi chuyển từ Tab Phân tích sang
   useEffect(() => {
     setAnatomyData(incomingAnatomyData || null);
@@ -112,13 +107,16 @@ export function useImageGeneration({
 
   // Tải ảnh mẫu trực tiếp từ máy tính lên
   const handleUploadReferenceImage = (e) => {
+    const revision = ++imageRevision.current;
     const file = e.target.files?.[0];
     if (file) {
       convertFileToDataUrl(file)
         .then(async (dataUrl) => {
+          if (revision !== imageRevision.current) return;
           setReferenceImage(dataUrl);
           setReferenceImageName(file.name);
           const dims = await readDataUrlDimensions(dataUrl);
+          if (revision !== imageRevision.current) return;
           setAnatomyData(dims ? { native_size_wh: dims } : null);
         })
         .catch(() => {
@@ -129,6 +127,7 @@ export function useImageGeneration({
 
   // Xóa ảnh mẫu tham chiếu nếu chỉ muốn tạo ảnh từ văn bản thuần túy
   const handleClearReferenceImage = () => {
+    imageRevision.current += 1;
     setReferenceImage(null);
     setReferenceImageName('');
     setAnatomyData(null);
@@ -185,11 +184,9 @@ export function useImageGeneration({
       const promptForTemplate = resolveEnglishPromptFromCache(cleanPrompt, currentProject?.id, mode);
       const payload = {
         prompt: promptForTemplate,
-        negative_prompt: negativePrompt.trim() || null,
         project_id: currentProject?.id || null,
         aspect_ratio: '1:1',
         number_of_images: 1,
-        style_preset: selectedPreset || null,
         image: referenceImage || null,
         native_size_wh: anatomyData?.native_size_wh || null,
         metrics: anatomyData?.metrics || null,
@@ -232,6 +229,7 @@ export function useImageGeneration({
     translateTargetLang,
     translatingDirection,
     resetTargetLang,
+    cancelTranslation,
     handleToggleTranslate,
   } = useBidirectionalTranslation({
     projectId: currentProject?.id,
@@ -242,6 +240,24 @@ export function useImageGeneration({
   });
 
   /** Cập nhật nội dung prompt khi người dùng gõ hoặc xóa; tự đặt lại về 'en' nếu là tiếng Việt hoặc rỗng. */
+  useEffect(() => {
+    if (!restoreRequest) return;
+    imageRevision.current += 1;
+    cancelTranslation();
+    generationRequest.current?.abort();
+    setGenerating(false);
+    setPrompt(restoreRequest.session.prompt || '');
+    setReferenceImage(restoreRequest.referenceImage || null);
+    setReferenceImageName(restoreRequest.referenceFile?.name || 'Ảnh tham chiếu đã lưu');
+    setAnatomyData(anatomyFromSession(restoreRequest.session));
+    setGeneratedGallery(restoreRequest.gallery || []);
+    setResultExpanded(false);
+    setModalImage(null);
+    setErrorMsg('');
+    setSuccessMsg((restoreRequest.warnings || []).join(' '));
+    resetTargetLang('en');
+  }, [restoreRequest?.token]);
+
   const handlePromptChange = (nextValue) => {
     setPrompt(nextValue);
     if (!nextValue || !nextValue.trim() || VIETNAMESE_CHAR_PATTERN.test(nextValue)) {
@@ -265,9 +281,8 @@ export function useImageGeneration({
     setPrompt,
     handlePromptChange,
     handleApplyEnhancerSuggestion,
-    negativePrompt,
-    setNegativePrompt,
     referenceImage,
+    anatomyData,
     setReferenceImage,
     referenceImageName,
     handleUploadReferenceImage,

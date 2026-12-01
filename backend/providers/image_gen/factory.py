@@ -57,11 +57,13 @@ class ImageGenProviderFactory:
     def get_provider(cls, name: str) -> BaseImageGenProvider:
         """
         Lấy đối tượng Provider tương ứng theo tên nhà cung cấp.
-        Mặc định nếu tên không khớp sẽ trả về GeminiImagenProvider.
+        Báo lỗi khi tên không được đăng ký, không tự chọn nhà cung cấp thay thế.
 
         @param {str} name Tên nhà cung cấp ('gemini', 'openai', v.v.).
         @returns {BaseImageGenProvider} Đối tượng Provider đã khởi tạo.
         """
-        clean_name = (name or "gemini").lower().strip()
-        provider_cls = cls._registry.get(clean_name, GeminiImagenProvider)
+        clean_name = (name or "").lower().strip()
+        provider_cls = cls._registry.get(clean_name)
+        if provider_cls is None:
+            raise ValueError("Nhà cung cấp tạo ảnh không được hỗ trợ. Kiểm tra IMAGE_GEN_PROVIDER.")
         return provider_cls()

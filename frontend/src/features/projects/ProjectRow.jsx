@@ -97,10 +97,6 @@ export default function ProjectRow({
         {/* 2. Thân Thẻ Dự Án (Tiêu đề, trạng thái, thẻ tag) */}
         <div className="atelier-card-body">
           <h3 className="atelier-card-title">{project.name}</h3>
-          <p className="atelier-card-status-text">
-            <span className="atelier-card-status-dot" />
-            <span>{project.statusText || 'Bản vẽ sẵn sàng'}</span>
-          </p>
         </div>
 
         {/* 3. Chân Thẻ Dự Án (Nút mở + Nút xóa) */}

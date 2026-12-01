@@ -172,6 +172,31 @@ class TestbedRepository(BaseRepository):
         """Lấy toàn bộ các ô ảnh rời của một nhân vật."""
         return self.frame_repo.get_character_slots(db, character_id)
 
+    def save_character_package(self, db: Session, character_id: Optional[int], metadata: Dict[str, Any], slots: Optional[Dict[str, bytes]]) -> int:
+        """Lưu metadata và bộ ô ảnh trong cùng một giao dịch có hoàn tác.
+
+        @param db: Phiên làm việc cơ sở dữ liệu
+        @param character_id: Mã nhân vật cần sửa hoặc None để tạo mới
+        @param metadata: Thông số nhân vật kèm mã dự án
+        @param slots: Bộ ô thay thế; None giữ nguyên bộ ô hiện tại
+        @returns: Mã nhân vật được lưu thành công
+        """
+        try:
+            if character_id:
+                existing = self.character_repo.get_by_id(db, character_id)
+                if not existing or existing['project_id'] != metadata['project_id']:
+                    raise ValueError('Nhân vật không thuộc dự án cần lưu.')
+                self.character_repo.update_character(db, character_id, metadata['project_id'], metadata, commit=False)
+            else:
+                character_id = self.character_repo.create_character(db, **metadata, commit=False)
+            if slots is not None:
+                self.frame_repo.replace_character_slots(db, character_id, metadata['project_id'], slots)
+            db.commit()
+            return character_id
+        except Exception:
+            db.rollback()
+            raise
+
     def save_or_update_slot(
         self,
         db: Session,

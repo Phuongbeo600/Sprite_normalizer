@@ -162,8 +162,8 @@ class TestCloudflareProvider(unittest.TestCase):
                 self.assertEqual((config['provider'], config['api_key'], config['model']),
                                  (provider, 'selected-key', 'selected-model'))
 
-    def test_request_model_and_provider_override_environment(self):
-        config = AiCredentialsService.resolve_image_configuration(provider='cloudflare', model=SCHNELL)
+    def test_complete_request_configuration_overrides_environment(self):
+        config = AiCredentialsService.resolve_image_configuration(provider='cloudflare', api_key='direct-cf-token', model=SCHNELL)
         self.assertEqual(config['model'], SCHNELL)
         config = AiCredentialsService.resolve_image_configuration(provider='openai', api_key='direct', model='direct-model')
         self.assertEqual((config['provider'], config['api_key'], config['model']), ('openai', 'direct', 'direct-model'))

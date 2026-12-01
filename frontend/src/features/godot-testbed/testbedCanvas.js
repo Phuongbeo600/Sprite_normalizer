@@ -145,15 +145,29 @@ export function drawTestbedCanvas(ctx, {characters, roster, activeCharIdx, w, h,
   sortedIndices.forEach((idx) => {
     const charObj = characters[idx];
     const state = roster[idx];
-    if (!charObj || !state || !charObj.sheetImage) return;
+    if (!charObj || !state || (!charObj.sheetImage && !charObj.slotsData)) return;
+
+    let rowIdx = 0;
+    if (state.direction === 'side' && charObj.rows > 1) rowIdx = 1;
+    if (state.direction === 'up' && charObj.rows > 2) rowIdx = 2;
+
+    const dirKey = rowIdx === 1 ? 'side' : rowIdx === 2 ? 'up' : 'down';
+    const colIdx = Math.min(state.animFrameIdx, charObj.columns - 1);
+    const directSlot = !charObj.sheetImage && charObj.slotsData
+      ? (charObj.slotsData[`${dirKey}_${colIdx}`] || charObj.slotsData[`${dirKey}_0`] || charObj.slotsData.down_0)
+      : null;
+    const frameImg = directSlot?.img || null;
+    if (!charObj.sheetImage && !frameImg) return;
 
     const px = Math.round(state.x);
     const py = Math.round(state.y);
     const isCurrentActive = idx === activeCharIdx;
 
     const effectiveZoom = pixelZoom * (charObj.scale || 1.0);
-    const drawW = Math.round(charObj.cellWidth * effectiveZoom);
-    const drawH = Math.round(charObj.cellHeight * effectiveZoom);
+    const frameNativeW = frameImg ? (frameImg.naturalWidth || frameImg.width || charObj.cellWidth) : charObj.cellWidth;
+    const frameNativeH = frameImg ? (frameImg.naturalHeight || frameImg.height || charObj.cellHeight) : charObj.cellHeight;
+    const drawW = Math.round(frameNativeW * effectiveZoom);
+    const drawH = Math.round(frameNativeH * effectiveZoom);
 
     if (isCurrentActive) {
       ctx.save();
@@ -180,11 +194,6 @@ export function drawTestbedCanvas(ctx, {characters, roster, activeCharIdx, w, h,
       ctx.fill();
     }
 
-    let rowIdx = 0;
-    if (state.direction === 'side' && charObj.rows > 1) rowIdx = 1;
-    if (state.direction === 'up' && charObj.rows > 2) rowIdx = 2;
-
-    const colIdx = Math.min(state.animFrameIdx, charObj.columns - 1);
     const srcX = (charObj.marginX || 0) + colIdx * charObj.cellWidth;
     const srcY = (charObj.marginY || 0) + rowIdx * charObj.cellHeight;
 
@@ -195,11 +204,17 @@ export function drawTestbedCanvas(ctx, {characters, roster, activeCharIdx, w, h,
     if (state.facingLeft) {
       ctx.translate(px, 0);
       ctx.scale(-1, 1);
-      ctx.drawImage(
-        charObj.sheetImage,
-        srcX, srcY, charObj.cellWidth, charObj.cellHeight,
-        Math.round(-drawW / 2), drawY, drawW, drawH
-      );
+      if (frameImg) {
+        ctx.drawImage(frameImg, 0, 0, frameNativeW, frameNativeH, Math.round(-drawW / 2), drawY, drawW, drawH);
+      } else {
+        ctx.drawImage(
+          charObj.sheetImage,
+          srcX, srcY, charObj.cellWidth, charObj.cellHeight,
+          Math.round(-drawW / 2), drawY, drawW, drawH
+        );
+      }
+    } else if (frameImg) {
+      ctx.drawImage(frameImg, 0, 0, frameNativeW, frameNativeH, drawX, drawY, drawW, drawH);
     } else {
       ctx.drawImage(
         charObj.sheetImage,

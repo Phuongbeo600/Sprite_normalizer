@@ -41,7 +41,7 @@ function GuideCodeBlock({ code, language = 'text', title = '' }) {
   return (
     <div style={{
       margin: '18px 0',
-      background: 'rgba(10, 8, 20, 0.85)',
+      background: 'var(--help-surface)',
       borderRadius: '10px',
       border: '1px solid rgba(255, 255, 255, 0.1)',
       overflow: 'hidden'
@@ -66,7 +66,7 @@ function GuideCodeBlock({ code, language = 'text', title = '' }) {
           style={{
             background: copied ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.08)',
             border: '1px solid rgba(255, 255, 255, 0.15)',
-            color: copied ? '#34d399' : '#e2e8f0',
+            color: copied ? '#34d399' : 'var(--atl-text-primary)',
             padding: '3px 8px',
             borderRadius: '5px',
             fontSize: '0.725rem',
@@ -86,7 +86,7 @@ function GuideCodeBlock({ code, language = 'text', title = '' }) {
         padding: '14px 16px',
         fontSize: '0.8rem',
         fontFamily: 'Consolas, monospace',
-        color: '#e2e8f0',
+        color: 'var(--atl-text-primary)',
         overflowX: 'auto',
         lineHeight: 1.5
       }}>
@@ -228,7 +228,7 @@ function renderCallout({ level, title, content }) {
             {title}
           </h5>
         )}
-        <div style={{ fontSize: '0.825rem', color: '#cbd5e1', lineHeight: 1.55 }}>
+        <div style={{ fontSize: '0.825rem', color: 'var(--atl-text-primary)', lineHeight: 1.55 }}>
           {content}
         </div>
       </div>
@@ -326,7 +326,7 @@ function renderTable({ title, headers, rows }) {
         <thead>
           <tr style={{ background: 'rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
             {headers.map((h, i) => (
-              <th key={i} style={{ padding: '10px 14px', fontWeight: 600, color: '#e2e8f0' }}>{h}</th>
+              <th key={i} style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--atl-text-primary)' }}>{h}</th>
             ))}
           </tr>
         </thead>
@@ -362,7 +362,7 @@ export default function GuideBlockRenderer({ block }) {
         <p style={{
           fontSize: '0.875rem',
           lineHeight: 1.65,
-          color: '#cbd5e1',
+          color: 'var(--atl-text-primary)',
           margin: '12px 0'
         }}>
           {block.content}

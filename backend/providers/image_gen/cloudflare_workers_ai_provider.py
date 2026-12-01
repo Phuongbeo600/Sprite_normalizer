@@ -33,10 +33,31 @@ SIZES = {'1:1': (1024, 1024), '3:4': (768, 1024), '4:3': (1024, 768),
 class CloudflareWorkersAiProvider(BaseImageGenProvider):
     """Gọi đúng một provider, không thử lại hay chuyển sang provider khác."""
 
+    def test_connection(self, api_key: str, base_url=None, model=None):
+        """Xác minh quyền Workers AI và metadata model, không gọi endpoint sinh ảnh."""
+        account = os.getenv('CLOUDFLARE_ACCOUNT_ID', '').strip()
+        if not re.fullmatch(r'[a-fA-F0-9]{32}', account):
+            return False, 'CLOUDFLARE_ACCOUNT_ID phải gồm 32 ký tự hexadecimal.'
+        if model not in MULTIPART_MODELS | JSON_MODELS:
+            return False, 'Model Cloudflare chưa được hỗ trợ bởi bộ tạo ảnh hiện tại.'
+        try:
+            response = self._request(
+                'GET', f'https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search',
+                deadline=time.monotonic() + 12, label='Kiểm tra Cloudflare',
+                headers={'Authorization': f'Bearer {api_key}'}, params={'search': model})
+            if response.status_code != 200:
+                return False, f'Cloudflare API ({response.status_code}): Không xác minh được token hoặc quyền Workers AI.'
+            data = response.json()
+            if data.get('success') and any(item.get('name') == model for item in data.get('result', [])):
+                return True, f'200 OK — Token và model {model} sẵn sàng (0 token).'
+            return False, 'Cloudflare không tìm thấy model đã cấu hình.'
+        except Exception:
+            return False, 'Không thể kiểm tra kết nối Cloudflare. Kiểm tra mạng và cấu hình hệ thống.'
+
     def generate_images(
-        self, api_key: str, prompt: str, negative_prompt: Optional[str] = None,
+        self, api_key: str, prompt: str,
         aspect_ratio: str = '1:1', number_of_images: int = 1,
-        base_url: Optional[str] = None, model: Optional[str] = None,
+        model: Optional[str] = None,
         image: Optional[str] = None, reference_image_2: Optional[str] = None,
     ) -> ImageGenResponse:
         deadline = time.monotonic() + self.NETWORK_BUDGET_SECONDS
@@ -63,10 +84,7 @@ class CloudflareWorkersAiProvider(BaseImageGenProvider):
         if references and not multipart:
             raise ValueError('Cloudflare FLUX.1 schnell không hỗ trợ ảnh tham chiếu '
                              '(bao gồm ảnh bố cục cố định). Chọn FLUX.2 klein-4b; không bỏ qua ảnh đầu vào.')
-        # FLUX has no separate negative_prompt field; retain constraints as text.
         final_prompt = prompt
-        if negative_prompt:
-            final_prompt += f'\n\n[NEGATIVE CONSTRAINTS / DO NOT INCLUDE]: {negative_prompt}'
         if not multipart and len(final_prompt) > 2048:
             raise ValueError('Cloudflare FLUX.1 schnell giới hạn prompt 2048 ký tự; không tự cắt prompt.')
 

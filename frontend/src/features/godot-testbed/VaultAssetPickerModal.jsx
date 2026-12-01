@@ -6,44 +6,48 @@ import React, { useState, useEffect } from 'react';
 // ========================================================
 // 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
 // ========================================================
-// lucide-react: Biểu tượng kho lưu trữ, tìm kiếm, kiểm tra và tải về
+// lucide-react: Biểu tượng kho ảnh AI, kho ảnh Sheet, tìm kiếm và đóng hộp thoại
 import {
+  AlertTriangle,
   Archive,
-  Search,
-  X,
-  Check,
-  LoaderCircle,
   FolderOpen,
-  Sparkles,
-  Layers,
   Gamepad2,
+  Layers,
+  LoaderCircle,
+  Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 
 // ========================================================
-// 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Schemas)
+// 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & API Kho Tài Nguyên)
 // ========================================================
-// Tải tài nguyên và đọc metadata mà không trộn với giao diện.
-import { loadVaultSprites, loadVaultAsset, parseVaultMetadata } from './vaultPickerApi';
-// (Không có phụ thuộc nội bộ)
+// ProtectedAssetImage: Tải ảnh xem trước an toàn với JWT header
+import ProtectedAssetImage from '../project-assets/ProtectedAssetImage';
+// Đường dẫn ảnh xem trước dùng chung từ Kho Tài Nguyên
+import { spriteImageUrl, workspaceSheetFrameImageUrl } from '../project-assets/assetRequests';
+// Tải danh sách, kiểm tra tương thích và nạp tài nguyên từ 2 nguồn hợp lệ
+import {
+  loadAiVaultSprites,
+  loadSheetVaultPacks,
+  loadAiVaultAsset,
+  loadSheetVaultAsset,
+  parseVaultMetadata,
+  validateSheetPackForGodot,
+} from './vaultPickerApi';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
 // ========================================================
-// Kế thừa phong cách Dark Fantasy Atelier từ godot-atelier.css
+// Kế thừa các lớp modal Atelier từ godot-atelier.css
 
 /**
- * Hộp thoại chọn Sprite Sheet hoặc Bộ Frame từ Kho tài nguyên MySQL vào phòng Thử nghiệm Godot.
- * Hỗ trợ 2 chế độ:
- * 1. Nhập tạo thành một nhân vật mới trên sân khấu.
- * 2. Thay thế khung ảnh / bộ hoạt họa cho nhân vật đang chọn.
+ * Hộp thoại chọn tài nguyên vào phòng Thử nghiệm Godot 4 từ 2 nguồn duy nhất:
+ * 1. Kho Ảnh Tạo AI (`project_sprites`): cho chọn ảnh gốc hoặc ảnh đã xử lý nếu phiên bản tồn tại.
+ * 2. Kho Ảnh Sheet (`workspace_sheet_packs`): nhập trực tiếp các frame cắt rời theo đúng thứ tự (5 hoặc 15 frame).
  *
- * @param {Object} props Thuộc tính truyền vào.
- * @param {boolean} props.isOpen Trạng thái mở modal.
- * @param {Function} props.onClose Hàm đóng modal.
- * @param {number|string} props.projectId Mã dự án hiện tại.
- * @param {Object|null} [props.targetChar] Nhân vật đang được chọn để thay thế khung (hoặc null nếu tạo mới).
- * @param {Function} props.onSelectAsset Hàm callback khi người dùng chọn một tài nguyên.
- * @returns {React.ReactElement|null} Hộp thoại chọn tài nguyên.
+ * @param {Object} props Thuộc tính điều khiển modal và callback nạp nhân vật.
+ * @returns {React.ReactElement|null} Giao diện hộp thoại chọn tài nguyên.
  */
 export default function VaultAssetPickerModal({
   isOpen,
@@ -52,186 +56,176 @@ export default function VaultAssetPickerModal({
   targetChar = null,
   onSelectAsset,
 }) {
-  const [sprites, setSprites] = useState([]);
+  const [sourceTab, setSourceTab] = useState('ai');
+  const [aiSprites, setAiSprites] = useState([]);
+  const [sheetPacks, setSheetPacks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedFolder, setSelectedFolder] = useState('ALL');
-  const [loadingId, setLoadingId] = useState(null);
+  const [loadingKey, setLoadingKey] = useState('');
   const [error, setError] = useState('');
 
-  // Tải danh sách sprite từ CSDL MySQL khi mở modal
   useEffect(() => {
-    if (!isOpen || !projectId) return;
+    if (!isOpen || !projectId) return undefined;
+    let cancelled = false;
     setLoading(true);
     setError('');
-    loadVaultSprites(projectId)
-      .then((data) => {
-        setSprites(data.sprites || []);
+
+    Promise.all([loadAiVaultSprites(projectId), loadSheetVaultPacks(projectId)])
+      .then(([aiItems, packItems]) => {
+        if (cancelled) return;
+        setAiSprites(aiItems);
+        setSheetPacks(packItems);
       })
       .catch((err) => {
-        setError(err.message || 'Lỗi khi tải kho tài nguyên.');
+        if (!cancelled) setError(err.message || 'Lỗi khi tải dữ liệu từ Kho tài nguyên.');
       })
       .finally(() => {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, projectId]);
 
   if (!isOpen) return null;
 
-  // Lọc danh sách thư mục duy nhất
-  const folders = ['ALL', ...new Set(sprites.map((s) => s.folder_name || 'Mặc định'))];
-
-  // Lọc tài nguyên theo thư mục và từ khóa tìm kiếm
-  const filteredSprites = sprites.filter((s) => {
-    const matchFolder = selectedFolder === 'ALL' || (s.folder_name || 'Mặc định') === selectedFolder;
-    const nameStr = `${s.name || ''} ${s.folder_name || ''}`.toLowerCase();
-    const matchSearch = !searchTerm.trim() || nameStr.includes(searchTerm.trim().toLowerCase());
-    return matchFolder && matchSearch;
+  const query = searchTerm.trim().toLowerCase();
+  const filteredAi = aiSprites.filter((item) => {
+    if (!query) return true;
+    return `${item.name || ''} ${item.folder_name || ''}`.toLowerCase().includes(query);
+  });
+  const filteredPacks = sheetPacks.filter((pack) => {
+    if (!query) return true;
+    return `${pack.name || ''} ${pack.folder_name || ''}`.toLowerCase().includes(query);
   });
 
-  /**
-   * Xử lý khi người dùng click chọn nạp một tài nguyên
-   */
-  const handlePick = async (sprite) => {
-    if (loadingId) return;
-    setLoadingId(sprite.id);
+  const handlePickAi = async (sprite, variant) => {
+    if (loadingKey) return;
+    setLoadingKey(`ai-${sprite.id}-${variant}`);
     setError('');
     try {
-      onSelectAsset(await loadVaultAsset(sprite, projectId));
-
+      const assetData = await loadAiVaultAsset(sprite, variant, projectId);
+      onSelectAsset(assetData);
       onClose();
     } catch (err) {
-      setError(err.message || 'Lỗi khi nạp tài nguyên.');
+      setError(err.message || 'Không thể nạp ảnh từ Kho Ảnh Tạo AI.');
     } finally {
-      setLoadingId(null);
+      setLoadingKey('');
     }
   };
 
+  const handlePickSheetPack = async (pack) => {
+    if (loadingKey) return;
+    const preCheck = validateSheetPackForGodot(pack);
+    if (!preCheck.valid) {
+      setError(preCheck.reason);
+      return;
+    }
+    setLoadingKey(`sheet-${pack.id}`);
+    setError('');
+    try {
+      const assetData = await loadSheetVaultAsset(pack, projectId);
+      onSelectAsset(assetData);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Không thể nạp bộ frame từ Kho Ảnh Sheet.');
+    } finally {
+      setLoadingKey('');
+    }
+  };
+
+  const activeCount = sourceTab === 'ai' ? filteredAi.length : filteredPacks.length;
+
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.78)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 9999,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-        animation: 'fadeIn 0.15s ease',
-      }}
-      onClick={onClose}
-    >
+    <div className="atelier-godot-modal-overlay" onClick={() => !loadingKey && onClose()}>
       <div
-        style={{
-          width: '100%',
-          maxWidth: '720px',
-          maxHeight: '85vh',
-          backgroundColor: '#120d24',
-          border: '1px solid rgba(192, 132, 252, 0.35)',
-          borderRadius: '16px',
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.7)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          color: '#f8fafc',
-        }}
+        className="atelier-godot-modal-box"
+        style={{ maxWidth: '760px', maxHeight: '85vh', padding: 0, gap: 0, overflow: 'hidden' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 1. Header Modal */}
+        {/* 1. Tiêu đề Modal */}
         <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'linear-gradient(to right, rgba(147, 51, 234, 0.15), transparent)',
-          }}
+          className="atelier-godot-modal-header"
+          style={{ padding: '16px 20px', background: 'var(--atl-amethyst-soft)' }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                background: 'rgba(147, 51, 234, 0.25)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#c084fc',
-              }}
-            >
-              <Archive size={18} />
-            </div>
+            <Archive size={20} color="#c084fc" />
             <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#ffffff' }}>
-                {targetChar
-                  ? `Nạp Khung / Sheet vào: ${targetChar.name}`
-                  : 'Nhập Nhân Vật từ Kho tài nguyên'}
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--atl-text-pure)' }}>
+                {targetChar ? `Nạp từ Kho vào: ${targetChar.name}` : 'Nhập Nhân Vật từ Kho tài nguyên'}
               </h3>
-              <p style={{ margin: 0, fontSize: '0.75rem', color: '#a39bc2' }}>
-                {targetChar
-                  ? 'Thay thế ảnh Sprite Sheet và bộ hoạt họa của nhân vật đang chọn'
-                  : 'Chọn bộ Sprite Sheet hoặc Thư mục hoạt họa trong CSDL MySQL để đưa lên sàn diễn'}
+              <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--atl-text-secondary)' }}>
+                Chỉ hỗ trợ nạp từ Kho Ảnh Tạo AI hoặc Kho Ảnh Sheet thuộc dự án hiện tại.
               </p>
             </div>
           </div>
-
           <button
             type="button"
-            onClick={onClose}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#94a3b8',
-              cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '6px',
-              display: 'flex',
-              alignItems: 'center',
-            }}
+            className="atelier-godot-btn-sub"
+            onClick={() => !loadingKey && onClose()}
+            aria-label="Đóng"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
-        {/* 2. Thanh lọc & Tìm kiếm */}
-        <div
-          style={{
-            padding: '12px 20px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
-            display: 'flex',
-            gap: '12px',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            backgroundColor: 'rgba(15, 10, 30, 0.6)',
-          }}
-        >
-          {/* Ô tìm kiếm */}
+        {/* 2. Chọn nguồn tài nguyên (Kho Ảnh Tạo AI | Kho Ảnh Sheet) */}
+        <div className="atelier-godot-vault-tabs" role="tablist" aria-label="Nguồn kho tài nguyên">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'ai'}
+            className={`atelier-godot-vault-tab ${sourceTab === 'ai' ? 'active' : ''}`}
+            onClick={() => {
+              setSourceTab('ai');
+              setError('');
+            }}
+          >
+            <Sparkles size={14} />
+            <span>Kho Ảnh Tạo AI</span>
+            <span className="atelier-godot-vault-badge">{aiSprites.length}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceTab === 'sheet'}
+            className={`atelier-godot-vault-tab ${sourceTab === 'sheet' ? 'active' : ''}`}
+            onClick={() => {
+              setSourceTab('sheet');
+              setError('');
+            }}
+          >
+            <Layers size={14} />
+            <span>Kho Ảnh Sheet</span>
+            <span className="atelier-godot-vault-badge">{sheetPacks.length}</span>
+          </button>
+        </div>
+
+        {/* 3. Thanh tìm kiếm */}
+        <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--atl-border-subtle)' }}>
           <div
             style={{
-              flex: '1 1 200px',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              background: 'rgba(12, 8, 24, 0.8)',
-              border: '1px solid rgba(168, 85, 247, 0.25)',
+              background: 'var(--atl-bg-input)',
+              border: '1px solid var(--atl-border-amethyst)',
               borderRadius: '8px',
-              padding: '6px 10px',
+              padding: '7px 11px',
             }}
           >
             <Search size={14} color="#94a3b8" />
             <input
               type="text"
-              placeholder="Tìm theo tên bộ hoạt họa, thư mục…"
+              placeholder={sourceTab === 'ai' ? 'Tìm ảnh theo tên hoặc thư mục…' : 'Tìm bộ frame Sheet theo tên…'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               style={{
                 background: 'none',
                 border: 'none',
-                color: '#fff',
+                color: 'var(--atl-text-pure)',
                 fontSize: '0.8rem',
                 outline: 'none',
                 width: '100%',
@@ -241,56 +235,20 @@ export default function VaultAssetPickerModal({
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0 }}
+                style={{ background: 'none', border: 'none', color: 'var(--atl-text-secondary)', cursor: 'pointer', padding: 0 }}
               >
                 <X size={13} />
               </button>
             )}
           </div>
-
-          {/* Chọn thư mục */}
-          {folders.length > 2 && (
-            <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', maxWidth: '320px' }}>
-              {folders.map((fName) => (
-                <button
-                  key={fName}
-                  type="button"
-                  onClick={() => setSelectedFolder(fName)}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.72rem',
-                    fontWeight: 600,
-                    border: '1px solid',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    backgroundColor: selectedFolder === fName ? 'rgba(147, 51, 234, 0.3)' : 'rgba(255, 255, 255, 0.04)',
-                    borderColor: selectedFolder === fName ? '#c084fc' : 'rgba(255, 255, 255, 0.08)',
-                    color: selectedFolder === fName ? '#f5f3ff' : '#94a3b8',
-                  }}
-                >
-                  {fName === 'ALL' ? 'Tất cả' : fName}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
-        {/* 3. Danh sách tài nguyên */}
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '16px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-          }}
-        >
+        {/* 4. Danh sách tài nguyên theo nguồn */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {loading && (
-            <div style={{ textAlign: 'center', padding: '40px', color: '#a39bc2' }}>
-              <LoaderCircle size={28} className="atelier-ws-spinner-icon" style={{ margin: '0 auto 10px auto' }} />
-              <div style={{ fontSize: '0.85rem' }}>Đang nạp danh sách tài nguyên từ MySQL…</div>
+            <div style={{ textAlign: 'center', padding: '40px', color: 'var(--atl-text-secondary)' }}>
+              <LoaderCircle size={26} className="atelier-ws-spinner-icon" style={{ margin: '0 auto 10px' }} />
+              <div style={{ fontSize: '0.85rem' }}>Đang tải tài nguyên từ dự án…</div>
             </div>
           )}
 
@@ -299,208 +257,184 @@ export default function VaultAssetPickerModal({
               style={{
                 padding: '10px 14px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                color: '#fca5a5',
+                border: '1px solid var(--atl-rose)',
+                background: 'rgba(244, 63, 94, 0.14)',
+                color: '#fecdd3',
                 fontSize: '0.8rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
               }}
+              role="alert"
             >
-              {error}
+              <AlertTriangle size={15} />
+              <span>{error}</span>
             </div>
           )}
 
-          {!loading && !error && filteredSprites.length === 0 && (
-            <div style={{ textAlign: 'center', padding: '48px 16px', color: '#64748b' }}>
-              <FolderOpen size={36} color="#475569" style={{ margin: '0 auto 10px auto' }} />
-              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: '#94a3b8' }}>
-                Chưa có Sprite Sheet hoặc bộ Frame nào trong Kho tài nguyên
-              </div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-                Hãy cắt frame và bấm "Lưu bộ Frame vào Thư mục" trong bàn làm việc Workspace trước.
+          {!loading && activeCount === 0 && (
+            <div style={{ textAlign: 'center', padding: '44px 16px', color: 'var(--atl-text-tertiary)' }}>
+              <FolderOpen size={34} style={{ margin: '0 auto 10px', opacity: 0.6 }} />
+              <div style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--atl-text-secondary)' }}>
+                {sourceTab === 'ai'
+                  ? 'Không tìm thấy ảnh nào trong Kho Ảnh Tạo AI'
+                  : 'Không tìm thấy bộ frame nào trong Kho Ảnh Sheet'}
               </div>
             </div>
           )}
 
           {!loading &&
-            filteredSprites.map((s) => {
+            sourceTab === 'ai' &&
+            filteredAi.map((s) => {
               const meta = parseVaultMetadata(s.processing_metadata);
-
-              const isResized = Boolean(meta.is_batch_resized);
-              const frameW = meta.frame_width || (meta.original_width ? Math.floor(meta.original_width / 5) : 32);
-              const frameH = meta.frame_height || (meta.original_height ? Math.floor(meta.original_height / 3) : 48);
-              const frameCount = s.frame_count || meta.frame_count || 15;
-              const isPicking = loadingId === s.id;
+              const thumbUrl = spriteImageUrl(projectId, s.id, Boolean(s.has_processed));
+              const hasRaw = Boolean(s.has_raw);
+              const hasProcessed = Boolean(s.has_processed);
+              const pickRawKey = `ai-${s.id}-raw`;
+              const pickProcKey = `ai-${s.id}-processed`;
 
               return (
-                <div
-                  key={s.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '14px',
-                    padding: '10px 14px',
-                    backgroundColor: 'rgba(24, 18, 44, 0.75)',
-                    border: '1px solid rgba(168, 85, 247, 0.18)',
-                    borderRadius: '10px',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = '#c084fc';
-                    e.currentTarget.style.backgroundColor = 'rgba(32, 22, 58, 0.9)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = 'rgba(168, 85, 247, 0.18)';
-                    e.currentTarget.style.backgroundColor = 'rgba(24, 18, 44, 0.75)';
-                  }}
-                >
-                  {/* Thumbnail */}
-                  <div
-                    style={{
-                      width: '56px',
-                      height: '56px',
-                      borderRadius: '8px',
-                      backgroundColor: '#0c0818',
-                      border: '1px solid rgba(255, 255, 255, 0.08)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <img
-                      src={`/api/sprites/${s.id}/raw?project_id=${projectId}`}
-                      alt={s.name}
-                      style={{
-                        maxWidth: '100%',
-                        maxHeight: '100%',
-                        objectFit: 'contain',
-                        imageRendering: 'pixelated',
-                      }}
-                      loading="lazy"
-                    />
+                <div key={s.id} className="atelier-godot-vault-card">
+                  <div className="atelier-godot-vault-thumb">
+                    <ProtectedAssetImage src={thumbUrl} alt={s.name} />
                   </div>
 
-                  {/* Thông tin */}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          fontSize: '0.85rem',
-                          fontWeight: 700,
-                          color: '#ffffff',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {s.folder_name || s.name}
-                      </span>
-                      {isResized && (
-                        <span
-                          style={{
-                            fontSize: '0.65rem',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                            border: '1px solid rgba(16, 185, 129, 0.35)',
-                            color: '#34d399',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Đã ép {frameW}×{frameH}px
+                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--atl-text-pure)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {s.name}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '0.72rem', color: 'var(--atl-text-secondary)', marginTop: '4px' }}>
+                      {hasRaw && <span className="atelier-godot-vault-pill-ok">Có ảnh gốc</span>}
+                      {hasProcessed && <span className="atelier-godot-vault-pill-ok">Có ảnh đã xử lý</span>}
+                      {!hasRaw && !hasProcessed && <span className="atelier-godot-vault-pill-warn">Chưa có ảnh khả dụng</span>}
+                      {meta.frame_width && meta.frame_height && (
+                        <span>• {meta.frame_width}×{meta.frame_height} px/ô</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="atelier-godot-vault-actions">
+                    <button
+                      type="button"
+                      className="atelier-godot-btn-sub"
+                      disabled={!hasRaw || Boolean(loadingKey)}
+                      onClick={() => handlePickAi(s, 'raw')}
+                      title={hasRaw ? 'Nạp từ ảnh gốc trong Kho Ảnh Tạo AI' : 'Bộ ảnh này chưa có bản ảnh gốc'}
+                    >
+                      {loadingKey === pickRawKey ? (
+                        <LoaderCircle size={13} className="atelier-ws-spinner-icon" />
+                      ) : (
+                        <Gamepad2 size={13} />
+                      )}
+                      <span>Nhập từ ảnh gốc</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="atelier-godot-btn-sub"
+                      disabled={!hasProcessed || Boolean(loadingKey)}
+                      onClick={() => handlePickAi(s, 'processed')}
+                      title={hasProcessed ? 'Nạp từ ảnh đã xử lý trong Kho Ảnh Tạo AI' : 'Bộ ảnh này chưa có bản đã xử lý'}
+                      style={
+                        hasProcessed
+                          ? { borderColor: 'var(--atl-border-hover)', background: 'var(--atl-amethyst-soft)', color: 'var(--atl-text-pure)' }
+                          : undefined
+                      }
+                    >
+                      {loadingKey === pickProcKey ? (
+                        <LoaderCircle size={13} className="atelier-ws-spinner-icon" />
+                      ) : (
+                        <Sparkles size={13} />
+                      )}
+                      <span>Nhập từ ảnh đã xử lý</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+          {!loading &&
+            sourceTab === 'sheet' &&
+            filteredPacks.map((pack) => {
+              const check = validateSheetPackForGodot(pack);
+              const thumbUrl = pack.preview_frame_id
+                ? workspaceSheetFrameImageUrl(projectId, pack.preview_frame_id)
+                : '';
+              const frameDim = pack.frame_width && pack.frame_height ? `${pack.frame_width}×${pack.frame_height} px` : 'Frame PNG';
+              const isBusy = loadingKey === `sheet-${pack.id}`;
+
+              return (
+                <div key={pack.id} className="atelier-godot-vault-card">
+                  <div className="atelier-godot-vault-thumb">
+                    <ProtectedAssetImage src={thumbUrl} alt={pack.name} />
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--atl-text-pure)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {pack.name}
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: '0.72rem', color: 'var(--atl-text-secondary)', marginTop: '4px' }}>
+                      <span>{pack.frame_count} frame</span>
+                      <span>• {frameDim}</span>
+                      {pack.fps && <span>• {pack.fps} FPS</span>}
+                      {check.valid ? (
+                        <span className="atelier-godot-vault-pill-ok">
+                          {check.slotMode === '3_rows' ? 'Tương thích 3 hướng (15 slot)' : 'Tương thích 1 hướng (5 slot)'}
+                        </span>
+                      ) : (
+                        <span className="atelier-godot-vault-pill-warn" title={check.reason}>
+                          Không tương thích (cần 5 hoặc 15 frame)
                         </span>
                       )}
                     </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.72rem', color: '#94a3b8', marginTop: '4px' }}>
-                      <span>📁 {s.folder_name || 'Mặc định'}</span>
-                      <span>•</span>
-                      <span>🎞 {frameCount} frame (lưới 3×5)</span>
-                      <span>•</span>
-                      <span>📐 {frameW} × {frameH} px mỗi ô</span>
-                    </div>
                   </div>
 
-                  {/* Nút Chọn Nạp */}
-                  <button
-                    type="button"
-                    disabled={Boolean(loadingId)}
-                    onClick={() => handlePick(s)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '7px 14px',
-                      borderRadius: '8px',
-                      backgroundColor: 'rgba(147, 51, 234, 0.25)',
-                      border: '1px solid rgba(192, 132, 252, 0.4)',
-                      color: '#ffffff',
-                      fontSize: '0.78rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                      flexShrink: 0,
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!loadingId) {
-                        e.currentTarget.style.backgroundColor = '#9333ea';
-                        e.currentTarget.style.borderColor = '#c084fc';
+                  <div className="atelier-godot-vault-actions">
+                    <button
+                      type="button"
+                      className="atelier-godot-btn-sub"
+                      disabled={!check.valid || Boolean(loadingKey)}
+                      onClick={() => handlePickSheetPack(pack)}
+                      title={check.valid ? 'Nhập trực tiếp các frame đã lưu vào Godot Testbed' : check.reason}
+                      style={
+                        check.valid
+                          ? { borderColor: 'var(--atl-border-hover)', background: 'var(--atl-amethyst-soft)', color: 'var(--atl-text-pure)' }
+                          : undefined
                       }
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!loadingId) {
-                        e.currentTarget.style.backgroundColor = 'rgba(147, 51, 234, 0.25)';
-                        e.currentTarget.style.borderColor = 'rgba(192, 132, 252, 0.4)';
-                      }
-                    }}
-                  >
-                    {isPicking ? (
-                      <>
-                        <LoaderCircle size={14} className="atelier-ws-spinner-icon" />
-                        <span>Đang nạp…</span>
-                      </>
-                    ) : (
-                      <>
-                        <Gamepad2 size={14} color="#c084fc" />
-                        <span>{targetChar ? 'Gán vào nhân vật' : 'Nạp lên sàn diễn'}</span>
-                      </>
-                    )}
-                  </button>
+                    >
+                      {isBusy ? (
+                        <>
+                          <LoaderCircle size={13} className="atelier-ws-spinner-icon" />
+                          <span>Đang nạp…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Gamepad2 size={13} />
+                          <span>{targetChar ? 'Gán frame vào nhân vật' : 'Nhập bộ frame'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
               );
             })}
         </div>
 
-        {/* 4. Footer Modal */}
+        {/* 5. Footer Modal */}
         <div
           style={{
             padding: '12px 20px',
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            borderTop: '1px solid var(--atl-border-subtle)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             fontSize: '0.75rem',
-            color: '#64748b',
-            backgroundColor: 'rgba(12, 8, 24, 0.8)',
+            color: 'var(--atl-text-secondary)',
+            background: 'var(--atl-bg-panel)',
           }}
         >
-          <span>Tìm thấy {filteredSprites.length} bộ hoạt họa trong CSDL dự án</span>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              padding: '6px 14px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(255, 255, 255, 0.06)',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              color: '#cbd5e1',
-              fontSize: '0.75rem',
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
-          >
+          <span>Hiển thị {activeCount} mục trong {sourceTab === 'ai' ? 'Kho Ảnh Tạo AI' : 'Kho Ảnh Sheet'}</span>
+          <button type="button" className="atelier-godot-btn-sub" onClick={() => !loadingKey && onClose()}>
             Đóng
           </button>
         </div>

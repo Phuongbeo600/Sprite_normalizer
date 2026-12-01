@@ -25,7 +25,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.app_paths import get_env_file, get_sqlite_db_path
 # db_schema: Sở hữu lược đồ và giữ các hàm di chuyển cột được tái xuất.
 from backend.db_schema import (
-    bootstrap_schema, ensure_project_columns, ensure_preset_columns, ensure_user_columns,
+    bootstrap_schema, ensure_project_columns, ensure_user_columns,
     ensure_sprite_columns, ensure_sprite_frame_columns,
 )
 
@@ -136,8 +136,7 @@ def init_db():
     Khởi tạo và tự động cập nhật cấu trúc các bảng trong cơ sở dữ liệu MySQL:
     1. Bảng users: Quản lý tài khoản đăng nhập (Admin tối cao và Người dùng thường, Họ tên, Gmail, Avatar).
     2. Bảng projects: Mở rộng các cột lưu API Key, AI enabled và user_id sở hữu.
-    3. Bảng project_character_presets: Lưu trữ lịch sử chỉ số giải phẫu pixel, prompt và ma trận 15 frame.
-    4. Bảng project_sprites: Lưu trữ kho ảnh sprite gốc và đã chuẩn hóa, băm SHA-256 chống trùng.
+    3. Bảng project_sprites: Lưu trữ kho ảnh sprite gốc và đã chuẩn hóa, băm SHA-256 chống trùng.
     """
     try:
         with engine.begin() as conn:

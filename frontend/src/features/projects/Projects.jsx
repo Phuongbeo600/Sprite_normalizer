@@ -30,6 +30,8 @@ import ProjectRow from './ProjectRow';
 import { PixelKnightGround } from '../../shared/ui/PixelArtIcons';
 // AtelierModalDialog: Hộp thoại nổi nội bộ chuẩn Dark Fantasy Atelier thay thế prompt/confirm
 import AtelierModalDialog from '../../shared/ui/AtelierModalDialog';
+// validateUniqueName: Kiểm tra sơ bộ tên dự án trùng lặp trước khi gửi lên backend
+import { validateUniqueName } from '../../shared/validation/nameValidation';
 
 // Thao tác tải, tạo và xóa dự án trên máy chủ.
 import { createProject, deleteProject, listProjects } from './projectsApi';
@@ -114,16 +116,19 @@ export default function Projects({ onOpenProject, currentUser }) {
    * @param {string} projectName Tên dự án người dùng nhập vào.
    */
   const handleConfirmCreate = async (projectName) => {
-    const name = (projectName || '').trim();
-    if (!name) return;
-
-    if (Array.from(name).length > 255) {
-      setDialogError('Tên dự án chỉ được dài tối đa 255 ký tự.');
+    const { cleanName, error } = validateUniqueName({
+      value: projectName,
+      existingItems: projects,
+      label: 'Tên dự án',
+      maxLength: 255,
+    });
+    if (error) {
+      setDialogError(error);
       return;
     }
 
     const body = new FormData();
-    body.append('name', name);
+    body.append('name', cleanName);
     if (currentUser?.id) {
       body.append('user_id', currentUser.id);
     }
@@ -131,7 +136,8 @@ export default function Projects({ onOpenProject, currentUser }) {
     try {
       const response = await createProject(body);
       if (!response.ok) {
-        throw new Error('Không tạo được dự án trên máy chủ.');
+        const errJson = await response.json().catch(() => ({}));
+        throw new Error(typeof errJson?.detail === 'string' ? errJson.detail : 'Không tạo được dự án trên máy chủ.');
       }
 
       const { data } = await response.json();
@@ -140,8 +146,8 @@ export default function Projects({ onOpenProject, currentUser }) {
         ...currentProjects.filter((project) => project.id !== data.id),
       ]);
       setShowCreateModal(false);
-    } catch {
-      setDialogError('Không xác nhận được dự án đã lưu. Hãy thử lại.');
+    } catch (err) {
+      setDialogError(err?.message || 'Không xác nhận được dự án đã lưu. Hãy thử lại.');
     }
   };
 
@@ -206,7 +212,7 @@ export default function Projects({ onOpenProject, currentUser }) {
           </h1>
 
           <p className="atelier-hero-desc">
-            Không gian kiến tạo nhân vật, tự động chuẩn hóa hoạt họa đa frame và xuất bản trực tiếp chuẩn Godot Engine 4.3.
+            Tạo, chỉnh sửa và chuẩn hóa tài nguyên Pixel Art phục vụ phát triển game 2D
           </p>
         </div>
 
@@ -290,9 +296,6 @@ export default function Projects({ onOpenProject, currentUser }) {
                 <Plus size={24} strokeWidth={2.5} />
               </div>
               <h3 className="atelier-quick-create-title">Khởi tạo bản vẽ mới</h3>
-              <p className="atelier-quick-create-sub">
-                Tạo dự án mới với chuẩn cắt pixel &amp; xuất Godot 4
-              </p>
             </div>
 
             {/* Danh sách các Thẻ Dự Án Trong CSDL */}

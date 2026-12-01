@@ -25,7 +25,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.api.v1.image_gen import image_gen_router
 from backend.db import get_db
 from backend.repositories.sprite_repository import SpriteRepository
-from backend.schemas.image_gen import GeneratedImageItem, ImageGenRequest, ImageGenResponse
+from backend.schemas.image_gen import GeneratedImageItem, ImageGenRequest, ImageGenResponse, PromptEnhanceRequest
 from backend.services.image_gen_persistence import save_generated_images_to_project
 from backend.services.image_gen_service import ImageGenService
 from backend.services.image_post_processing_service import ImagePostProcessingService
@@ -85,6 +85,30 @@ def _create_sqlite_sprite_session():
 
 
 class TestImageGenPersistence(unittest.TestCase):
+    def test_request_schemas_only_expose_main_prompt(self):
+        """Hai trường riêng đã bỏ không còn xuất hiện trong hợp đồng API."""
+        for schema in (ImageGenRequest, PromptEnhanceRequest):
+            self.assertIn("prompt", schema.model_fields)
+            self.assertNotIn("negative_prompt", schema.model_fields)
+            self.assertNotIn("style_preset", schema.model_fields)
+
+    def test_saved_metadata_uses_template_without_legacy_fields(self):
+        """Chỉ lưu prompt chính và lịch sử provider/model, bỏ hai trường riêng cũ."""
+        raw = b64encode(_make_png_bytes()).decode("ascii")
+        response = ImageGenResponse(provider_used="openai", model_used="test-model", images=[
+            GeneratedImageItem(id="trace", b64_data=raw, data_url=f"data:image/png;base64,{raw}")])
+        repo = MagicMock()
+        repo.save_generated_sprite_pack.return_value = {"sprite_id": 99}
+        request = ImageGenRequest(project_id=1, prompt="Pixel knight")
+        save_generated_images_to_project(request, response, db=MagicMock(), repository=repo)
+        metadata = repo.save_generated_sprite_pack.call_args.kwargs["metadata"]
+        self.assertNotIn("negative_prompt", metadata)
+        self.assertNotIn("style_preset", metadata)
+        self.assertEqual(metadata["prompt"], "Pixel knight")
+        self.assertEqual(metadata["provider_used"], "openai")
+        self.assertEqual(metadata["model_used"], "test-model")
+        self.assertNotIn("api_key", metadata)
+
     """Kiểm thử ghép sheet hậu xử lý và lưu đồng thời ảnh gốc + ảnh xử lý vào CSDL."""
 
     def test_post_processing_composes_processed_sheet_3x5(self):

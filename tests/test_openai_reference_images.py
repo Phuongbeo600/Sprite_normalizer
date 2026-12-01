@@ -22,7 +22,7 @@ from backend.schemas.image_gen import ImageGenRequest
 
 
 class TestOpenAiReferenceImages(unittest.TestCase):
-    """Bảo vệ ảnh thật, prompt và negative trên đường gửi đến dịch vụ tạo ảnh."""
+    """Bảo vệ ảnh thật, prompt trên đường gửi đến dịch vụ tạo ảnh."""
 
     def setUp(self):
         """Tạo ảnh PNG nhỏ và phản hồi API giả, không dùng khóa hay mạng thật."""
@@ -33,21 +33,20 @@ class TestOpenAiReferenceImages(unittest.TestCase):
         self.response = MagicMock(status_code=200)
         self.response.json.return_value = {"data": [{"b64_json": self.image}]}
 
-    def test_reference_prompt_negative_and_custom_model_reach_edits(self):
-        """Yêu cầu có ảnh dùng multipart edits với đúng ảnh, prompt, negative và model tùy chỉnh."""
+    def test_reference_prompt_and_custom_model_reach_edits(self):
+        """Yêu cầu có ảnh dùng multipart edits với đúng ảnh, prompt và model tùy chỉnh."""
         with patch("backend.providers.image_gen.base._post", return_value=self.response) as post:
-            result = self.provider.generate_images("test-key", "pixel knight", "blur, extra arms",
-                image=self.image, base_url="https://proxy.example/v1/", model="custom-image-model")
+            result = self.provider.generate_images("test-key", "pixel knight",
+                image=self.image, model="custom-image-model")
         self.assertEqual(result.status, "success")
         self.assertEqual(post.call_count, 1)
-        self.assertEqual(post.call_args.args[0], "https://proxy.example/v1/images/edits")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/images/edits")
         kwargs = post.call_args.kwargs
         self.assertNotIn("json", kwargs)
         self.assertNotIn("Content-Type", kwargs["headers"])
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-key")
         self.assertEqual(kwargs["data"]["model"], "custom-image-model")
-        for text in ("pixel knight", "blur, extra arms"):
-            self.assertIn(text, kwargs["data"]["prompt"])
+        self.assertEqual(kwargs["data"]["prompt"], "pixel knight")
         name, raw, mime = kwargs["files"]["image"]
         self.assertEqual((name, mime), ("reference.png", "image/png"))
         with Image.open(io.BytesIO(raw)) as actual:
@@ -61,12 +60,12 @@ class TestOpenAiReferenceImages(unittest.TestCase):
         self.assertTrue(post.call_args.args[0].endswith("/images/edits"))
         self.assertEqual(post.call_args.kwargs["data"]["model"], self.provider.DEFAULT_MODEL)
 
-    def test_no_reference_keeps_generations_and_negative(self):
-        """Không có ảnh vẫn dùng JSON generations và giữ nguyên negative."""
+    def test_no_reference_keeps_generations_and_prompt(self):
+        """Không có ảnh vẫn dùng JSON generations và giữ nguyên prompt."""
         with patch("backend.providers.image_gen.base._post", return_value=self.response) as post:
-            self.provider.generate_images("test-key", "sprite", "blurry")
+            self.provider.generate_images("test-key", "sprite")
         self.assertTrue(post.call_args.args[0].endswith("/images/generations"))
-        self.assertIn("blurry", post.call_args.kwargs["json"]["prompt"])
+        self.assertEqual("sprite", post.call_args.kwargs["json"]["prompt"])
         self.assertNotIn("files", post.call_args.kwargs)
 
     def test_reference_errors_never_fall_back_to_text_generation(self):
@@ -123,10 +122,9 @@ class TestOpenAiReferenceImages(unittest.TestCase):
         ), patch(
             "backend.providers.image_gen.base._post", return_value=self.response,
         ) as post:
-            ImageGenService.generate_images(ImageGenRequest(prompt="pixel knight", negative_prompt="blurry",
+            ImageGenService.generate_images(ImageGenRequest(prompt="pixel knight",
                 image="data:image/png;base64," + self.image))
         self.assertIn("pixel knight", post.call_args.kwargs["data"]["prompt"])
-        self.assertIn("blurry", post.call_args.kwargs["data"]["prompt"])
         self.assertIn("### CHARACTER DESIGN\n\npixel knight", post.call_args.kwargs["data"]["prompt"])
         self.assertIn("### LAYOUT & MOTION", post.call_args.kwargs["data"]["prompt"])
         self.assertEqual(post.call_args.kwargs["data"]["model"], "custom-model")

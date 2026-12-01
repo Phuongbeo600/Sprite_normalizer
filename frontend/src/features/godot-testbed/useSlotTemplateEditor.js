@@ -11,9 +11,6 @@ import { stitchSlotsToSheet, extractSlotsFromSheet } from './spriteSheets';
 // Mỗi nhân vật có một trạng thái vận động độc lập.
 import { createRosterState } from './testbedSimulation';
 
-// Giao tiếp API tách khỏi trạng thái và giao diện.
-import { createTestbedCharacter, updateTestbedCharacter, updateTestbedSlot } from './testbedApi';
-
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH
 // Các tham số được truyền từ phòng thử nghiệm.
 
@@ -22,7 +19,7 @@ import { createTestbedCharacter, updateTestbedCharacter, updateTestbedSlot } fro
  * @param {Object} options Dữ liệu đội hình và các hàm cập nhật thuộc phòng thử nghiệm.
  * @returns {Object} Trạng thái và thao tác dùng bởi hộp thoại khung ô.
  */
-export function useSlotTemplateEditor({characters, setCharacters, setActiveCharIdx, currentProject, groundY, rosterStateRef, setAddMenuOpen, setErrorMsg}) {
+export function useSlotTemplateEditor({characters, setCharacters, setActiveCharIdx, groundY, rosterStateRef, setAddMenuOpen, setErrorMsg}) {
   const [isSlotModalOpen, setIsSlotModalOpen] = useState(false);
   // Chỉ mục nhân vật đang chỉnh sửa (nếu null là đang tạo nhân vật mới)
   const [editingCharIdx, setEditingCharIdx] = useState(null);
@@ -261,20 +258,8 @@ export function useSlotTemplateEditor({characters, setCharacters, setActiveCharI
     const charName = stagedCharName.trim() || 'Hero';
     const stitchedImg = new Image();
     stitchedImg.onload = () => {
-      // Chuẩn bị dữ liệu 15 ô frame dạng Base64 gửi lên MySQL (ưu tiên toDataURL từ canvas để đảm bảo chuẩn Base64)
-      const slotsPayload = {};
-      Object.entries(slotsData).forEach(([k, v]) => {
-        if (v) {
-          if (v.canvas && typeof v.canvas.toDataURL === 'function') {
-            slotsPayload[k] = v.canvas.toDataURL('image/png');
-          } else if (v.url && v.url.startsWith('data:image')) {
-            slotsPayload[k] = v.url;
-          }
-        }
-      });
-
       if (editingCharIdx !== null && characters[editingCharIdx]) {
-        // CẬP NHẬT NHÂN VẬT ĐANG CÓ (Giữ nguyên toạ độ X, Y, Scale và ID)
+        // Cập nhật nhân vật đang chỉnh trên giao diện và đánh dấu chưa lưu để người dùng tự bấm Lưu
         const existingChar = characters[editingCharIdx];
         const updatedChar = {
           ...existingChar,
@@ -282,63 +267,26 @@ export function useSlotTemplateEditor({characters, setCharacters, setActiveCharI
           sheetImage: stitchedImg,
           sheetUrl: stitched.dataUrl,
           sheetFileName: `${charName.toLowerCase()}_sheet.png`,
+          isDirectFramesOnly: false,
           rows: stitched.rows,
           columns: stitched.columns,
           fps: stagedFps,
           cellWidth: stitched.cellW,
           cellHeight: stitched.cellH,
           slotsData: { ...slotsData },
-          slotMode: slotMode
+          slotMode: slotMode,
+          hasUnsavedChanges: true,
         };
 
         setCharacters((prev) => prev.map((c, i) => i === editingCharIdx ? updatedChar : c));
         setEditingCharIdx(null);
-
-        // Đồng bộ cập nhật nhân vật và 15 ô frame vào MySQL
-        if (currentProject?.id) {
-          if (existingChar.dbId) {
-            // Trường hợp 1: Nhân vật đã có trong MySQL -> Gửi PUT cập nhật thông số và các ô ảnh
-            updateTestbedCharacter(existingChar.dbId, currentProject.id, {
-                name: charName,
-                scale: existingChar.scale || 1.0,
-                pos_x: rosterStateRef.current[editingCharIdx]?.x || 260,
-                fps: stagedFps
-              }).catch((err) => console.error('Lỗi khi cập nhật thông tin nhân vật vào MySQL:', err));
-
-            // Cập nhật từng ô ảnh rời vào bảng testbed_character_frames
-            Object.entries(slotsPayload).forEach(([slotKey, imgBase64]) => {
-              updateTestbedSlot(existingChar.dbId, { slot_key: slotKey, image_base64: imgBase64 }).catch((err) => console.error(`Lỗi cập nhật ô ${slotKey} vào MySQL:`, err));
-            });
-          } else {
-            // Trường hợp 2: Nhân vật mẫu ban đầu (chưa có trong MySQL) được người dùng đè asset lên
-            // Tự động lưu thành nhân vật thật trong MySQL và gán mã dbId
-            createTestbedCharacter({
-                project_id: currentProject.id,
-                name: charName,
-                scale: existingChar.scale || 1.0,
-                pos_x: rosterStateRef.current[editingCharIdx]?.x || 260,
-                fps: stagedFps,
-                move_speed: existingChar.moveSpeed || 135,
-                slots_data: slotsPayload
-              })
-              .then((res) => (res.ok ? res.json() : null))
-              .then((data) => {
-                if (data && data.id) {
-                  existingChar.dbId = data.id;
-                  updatedChar.dbId = data.id;
-                  setCharacters((prev) => prev.map((c, i) => i === editingCharIdx ? { ...c, dbId: data.id } : c));
-                }
-              })
-              .catch((err) => console.error('Lỗi khi lưu nhân vật mẫu đã sửa vào MySQL:', err));
-          }
-        }
       } else {
-        // TẠO MỚI NHÂN VẬT
+        // Tạo nhân vật mới trên giao diện (chỉ lưu vào CSDL khi người dùng bấm nút Lưu nhân vật)
         const newId = `char_${Date.now()}`;
         const newX = Math.min(1150, 160 + characters.length * 90);
         const newChar = {
           id: newId,
-          dbId: null, // Sẽ được gán sau khi MySQL trả về ID
+          dbId: null,
           name: charName,
           icon: '🖼️',
           sheetImage: stitchedImg,
@@ -353,31 +301,11 @@ export function useSlotTemplateEditor({characters, setCharacters, setActiveCharI
           scale: 1.0,
           isCustom: true,
           slotsData: { ...slotsData },
-          slotMode: slotMode
+          slotMode: slotMode,
+          hasUnsavedChanges: true,
         };
 
         rosterStateRef.current.push(createRosterState(newX, groundY));
-
-        // Lưu mới vào MySQL và nhận ID tự tăng
-        if (currentProject?.id) {
-          createTestbedCharacter({
-              project_id: currentProject.id,
-              name: charName,
-              scale: 1.0,
-              pos_x: newX,
-              fps: stagedFps,
-              move_speed: 135,
-              slots_data: slotsPayload
-            })
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-              if (data && data.id) {
-                newChar.dbId = data.id;
-              }
-            })
-            .catch((err) => console.error('Lỗi khi lưu nhân vật mới vào MySQL:', err));
-        }
-
         const updated = [...characters, newChar];
         setCharacters(updated);
         setActiveCharIdx(updated.length - 1);

@@ -48,12 +48,12 @@ test('phiên tạo ảnh giữ nguồn mặc định hệ thống để giao di�
   session.unmount();
 });
 
-test('nút tạo ảnh gửi đồng thời ảnh mẫu, prompt và negative đến backend', async () => {
+test('nút tạo ảnh gửi đồng thời ảnh mẫu và prompt chính đến backend', async () => {
   const calls = [];
   const reference = 'data:image/png;base64,c3ByaXRl';
   const session = mountHook('frontend/src/features/image-generation/useImageGeneration.js', 'useImageGeneration', {
     currentProject: { id: 9 }, incomingPrompt: '  pixel knight  ',
-    incomingNegativePrompt: '  blurry, extra arms  ', incomingImage: reference,
+    incomingImage: reference,
   }, { fetch: async (url, options) => {
     calls.push({ url, ...options });
     return { ok: true, json: async () => url.includes('/status')
@@ -68,7 +68,8 @@ test('nút tạo ảnh gửi đồng thời ảnh mẫu, prompt và negative đ�
   const body = JSON.parse(request.body);
   assert.equal(body.image, reference);
   assert.equal(body.prompt, 'pixel knight');
-  assert.equal(body.negative_prompt, 'blurry, extra arms');
+  assert.equal('negative_prompt' in body, false);
+  assert.equal('style_preset' in body, false);
   session.unmount();
 });
 

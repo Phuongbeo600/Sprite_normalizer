@@ -42,8 +42,14 @@ import PixelCanvas from './components/PixelCanvas';
 import SingleImageInspector from './components/SingleImageInspector';
 import SheetInspector from './components/SheetInspector';
 import SaveSheetPackDialog from './components/SaveSheetPackDialog';
-// Các yêu cầu xử lý và phân tích ảnh của bàn làm việc.
-import { processImage } from './workspaceApi';
+import SaveSingleSpriteDialog from './components/SaveSingleSpriteDialog';
+// Các yêu cầu xử lý, phân tích và lưu trữ ảnh đơn / ảnh Sheet của bàn làm việc.
+import {
+  processImage,
+  fetchWorkspaceSingleSprites,
+  saveSingleSpriteToVault,
+  fetchWorkspaceSheetPacks,
+} from './workspaceApi';
 
 // ========================================================
 // 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -146,11 +152,21 @@ export default function Workspace({
   // Bộ đệm lưu tạm ảnh đã chuẩn hóa nếu người dùng bấm áp dụng trước khi lưu raw xong
   const pendingProcessedBlobRef = useRef(null);
 
-  // Quản lý Modal lưu bộ Frame cắt rời vào Thư mục Kho tài nguyên
+  // Quản lý Modal lưu bộ Frame cắt rời vào Kho Ảnh Sheet
   const [showSavePackModal, setShowSavePackModal] = useState(false);
   const [packFolderName, setPackFolderName] = useState('');
+  const [existingSheetPacks, setExistingSheetPacks] = useState([]);
   const [savingPack, setSavingPack] = useState(false);
   const [savePackStatus, setSavePackStatus] = useState({ success: false, message: '' });
+
+  // Trạng thái xử lý và Modal lưu ảnh đơn vào Kho Ảnh Đơn
+  const [hasCommandProcessed, setHasCommandProcessed] = useState(false);
+  const [showSaveSingleModal, setShowSaveSingleModal] = useState(false);
+  const [singleSaveName, setSingleSaveName] = useState('');
+  const [existingSingleSprites, setExistingSingleSprites] = useState([]);
+  const [savingSingle, setSavingSingle] = useState(false);
+  const [saveSingleStatus, setSaveSingleStatus] = useState({ success: false, message: '' });
+  const saveSingleCloseTimerRef = useRef(null);
 
   // Tham chiếu DOM đến vùng xem và tọa độ kéo chuột
   const viewport = useRef(null);
@@ -218,7 +234,8 @@ export default function Workspace({
     : 1;
   const safeFitZoom = Number.isFinite(fitZoom) ? fitZoom : 1;
   const activeZoom = Number.isFinite(zoom) ? zoom : safeFitZoom;
-  const nameStem = source?.file.name.replace(/\.[^.]+$/, '') || 'sprite';
+  const nameStem = source?.file.name.replace(/\.(png|jpe?g|webp|gif|bmp)$/i, '') || 'sprite';
+  const canSaveSingleProfile = Boolean(!sheetMode && result && (hasCommandProcessed || historyState.canUndo));
   const sheetLocked = Boolean(busy) || batchResizing || savingPack;
 
   const { executeBatchResize, executeSliceSheet, exportSheet, handleConfirmSavePack } = createSheetOperations({
@@ -271,6 +288,10 @@ export default function Workspace({
     setError('');
   }
 
+  useEffect(() => () => {
+    if (saveSingleCloseTimerRef.current) clearTimeout(saveSingleCloseTimerRef.current);
+  }, []);
+
   /**
    * Đồng bộ dữ liệu khi người dùng vẽ hoặc chỉnh sửa trực tiếp trên canvas
    *
@@ -280,6 +301,16 @@ export default function Workspace({
    */
   function handleCanvasModified(blob, url) {
     if (!source?.file) return;
+    if (sheetMode && frameIndex !== null) {
+      setSheet((prev) => {
+        if (!prev?.frames?.[frameIndex]) return prev;
+        const nextFrames = prev.frames.map((item, idx) =>
+          idx === frameIndex ? { ...item, url, blob } : item
+        );
+        return { ...prev, frames: nextFrames };
+      });
+      return;
+    }
     const newFile = new File([blob], source.file.name, { type: 'image/png' });
     setResult({
       file: newFile,
@@ -289,6 +320,7 @@ export default function Workspace({
       height: preview?.height || source.dimensions?.height || 64,
     });
     setShowResult(true);
+    setOpenSections((prev) => ({ ...prev, result: true }));
   }
 
   // Lắng nghe phím tắt Ctrl+Z (Hoàn tác) và Ctrl+Y (Làm lại)
@@ -339,6 +371,13 @@ export default function Workspace({
     setPanOffset({ x: 0, y: 0 });
     setError('');
     setShowResult(true);
+    setHasCommandProcessed(false);
+    setShowSaveSingleModal(false);
+    setSaveSingleStatus({ success: false, message: '' });
+    if (saveSingleCloseTimerRef.current) {
+      clearTimeout(saveSingleCloseTimerRef.current);
+      saveSingleCloseTimerRef.current = null;
+    }
 
     // Nếu đã có bảng màu chuyển từ bước phân tích, tái sử dụng trực tiếp 100%
     if (initialPalette && initialPalette.length > 0) {
@@ -386,6 +425,13 @@ export default function Workspace({
       incomingPalette
     );
 
+    // Nếu mở lại ảnh đơn từ Kho Ảnh Xử Lý, chuyển đúng sang chế độ ảnh đơn và không áp dụng thêm xử lý
+    if (incomingSheetData?.targetMode === 'single') {
+      setMode('single');
+      setPlaying(false);
+      return;
+    }
+
     // Nếu có dữ liệu trọn bộ frame cắt rời từ CSDL MySQL (lấy dữ liệu thực từ cột frame_image_data)
     if (incomingSheetData && incomingSheetData.frames && incomingSheetData.frames.length > 0) {
       const restoredCuts = savedGridCuts(incomingSheetData);
@@ -401,10 +447,28 @@ export default function Workspace({
         cuts: restoredCuts,
         frames: incomingSheetData.frames,
       });
-      setFrameIndex(null); // Mặc định hiển thị toàn bộ Sheet gốc và thanh Timeline 15 frame ở đáy
+      setFrameIndex(incomingSheetData.initialFrameIndex ?? null); // Mặc định hiển thị toàn bộ Sheet hoặc frame chỉ định ở đáy
       setOpenSections((prev) => ({ ...prev, sheetSlice: true, sheetExport: true }));
     }
   }, [incomingFile, incomingPalette, incomingSheetData]);
+
+  /**
+   * Mở hộp thoại đặt tên lưu bộ frame vào Kho Ảnh Sheet và nạp danh sách tên hiện có để kiểm tra trùng.
+   *
+   * @param {boolean} isOpen Trạng thái mở hộp thoại.
+   * @returns {Promise<void>}
+   */
+  async function handleToggleSavePackModal(isOpen) {
+    setShowSavePackModal(isOpen);
+    if (isOpen && currentProject?.id) {
+      try {
+        const packs = await fetchWorkspaceSheetPacks(currentProject.id);
+        setExistingSheetPacks(packs);
+      } catch {
+        // Bỏ qua lỗi nạp trước; backend vẫn kiểm tra trùng chính thức khi lưu
+      }
+    }
+  }
 
   /**
    * Bật/tắt trạng thái đóng mở của một khung Accordion
@@ -497,6 +561,8 @@ export default function Workspace({
         height: h,
       });
       setShowResult(true);
+      setHasCommandProcessed(true);
+      setOpenSections((prev) => ({ ...prev, result: true }));
 
       // Kết quả được lưu tạm trên RAM/Canvas để xem trước và tải về, không tự ý ghi vào CSDL MySQL
       setZoom(null);
@@ -504,6 +570,79 @@ export default function Workspace({
       setError(failure.message);
     } finally {
       setBusy('');
+    }
+  }
+
+  /**
+   * Mở hộp thoại đặt tên lưu ảnh đơn hiện tại vào Kho Ảnh Đơn và nạp danh sách tên đang có để kiểm tra trùng.
+   *
+   * @returns {Promise<void>}
+   */
+  async function openSaveSingleModal() {
+    if (!canSaveSingleProfile || !currentProject?.id) return;
+    if (saveSingleCloseTimerRef.current) {
+      clearTimeout(saveSingleCloseTimerRef.current);
+      saveSingleCloseTimerRef.current = null;
+    }
+    setSingleSaveName(nameStem);
+    setSaveSingleStatus({ success: false, message: '' });
+    setShowSaveSingleModal(true);
+    try {
+      const items = await fetchWorkspaceSingleSprites(currentProject.id);
+      setExistingSingleSprites(items);
+    } catch {
+      // Bỏ qua lỗi nạp trước danh sách tên; backend vẫn kiểm tra trùng chính thức khi lưu
+    }
+  }
+
+  /**
+   * Lưu ảnh đơn ở trạng thái hiện tại (giữ nguyên độ phân giải và nền trong suốt) vào Kho Ảnh Đơn.
+   *
+   * @param {string} cleanName Tên ảnh đã qua chuẩn hóa từ bộ kiểm tra dùng chung.
+   * @returns {Promise<void>}
+   */
+  async function handleConfirmSaveSingle(cleanName) {
+    if (!currentProject?.id || !result || savingSingle) return;
+    setSavingSingle(true);
+    setSaveSingleStatus({ success: false, message: '' });
+    try {
+      let currentBlob = result.blob || result.file;
+      if (showResult && pixelCanvasRef.current?.getBlob && historyState.canUndo) {
+        const canvasBlob = await pixelCanvasRef.current.getBlob();
+        if (canvasBlob) currentBlob = canvasBlob;
+      }
+      if (!currentBlob) {
+        throw new Error('Không đọc được dữ liệu ảnh hiện tại để lưu.');
+      }
+
+      const fileToSave = new File([currentBlob], `${cleanName}.png`, { type: 'image/png' });
+      const saved = await saveSingleSpriteToVault({
+        file: fileToSave,
+        projectId: currentProject.id,
+        name: cleanName,
+      });
+
+      if (!saved.is_duplicate) {
+        setExistingSingleSprites((prev) => [saved, ...prev]);
+      }
+      setSaveSingleStatus({
+        success: true,
+        message: saved.message || `Đã lưu ảnh đơn '${saved.name || cleanName}' vào Kho Ảnh Đơn.`,
+      });
+      window.dispatchEvent(
+        new CustomEvent('sprite:single-saved', { detail: { projectId: currentProject.id, item: saved } })
+      );
+      saveSingleCloseTimerRef.current = setTimeout(() => {
+        setShowSaveSingleModal(false);
+        saveSingleCloseTimerRef.current = null;
+      }, 1200);
+    } catch (failure) {
+      setSaveSingleStatus({
+        success: false,
+        message: failure.message || 'Không thể lưu ảnh đơn vào hồ sơ.',
+      });
+    } finally {
+      setSavingSingle(false);
     }
   }
 
@@ -943,7 +1082,7 @@ export default function Workspace({
                 batchResizedSize={batchResizedSize}
                 setPackFolderName={setPackFolderName}
                 setSavePackStatus={setSavePackStatus}
-                setShowSavePackModal={setShowSavePackModal}
+                setShowSavePackModal={handleToggleSavePackModal}
                 frame={frame}
                 exportSheet={exportSheet}
               />
@@ -973,6 +1112,9 @@ export default function Workspace({
                 setZoom={setZoom}
                 setPanOffset={setPanOffset}
                 nameStem={nameStem}
+                canSaveSingleProfile={canSaveSingleProfile}
+                currentProject={currentProject}
+                onOpenSaveSingleModal={openSaveSingleModal}
               />
             )}
 
@@ -1002,9 +1144,10 @@ export default function Workspace({
       {/* ================================================================ */}
       {showSavePackModal && (
         <SaveSheetPackDialog
-                setShowSavePackModal={setShowSavePackModal}
+                setShowSavePackModal={handleToggleSavePackModal}
                 packFolderName={packFolderName}
                 setPackFolderName={setPackFolderName}
+                existingSheetPacks={existingSheetPacks}
                 source={source}
                 sheet={sheet}
                 fps={fps}
@@ -1015,6 +1158,23 @@ export default function Workspace({
                 savingPack={savingPack}
                 handleConfirmSavePack={handleConfirmSavePack}
               />
+      )}
+
+      {/* ================================================================ */}
+      {/* 5. MODAL LƯU ẢNH ĐƠN HIỆN TẠI VÀO KHO ẢNH ĐƠN DỰ ÁN              */}
+      {/* ================================================================ */}
+      {showSaveSingleModal && (
+        <SaveSingleSpriteDialog
+          singleName={singleSaveName}
+          setSingleName={setSingleSaveName}
+          existingSingleSprites={existingSingleSprites}
+          imageWidth={result?.width || preview?.width}
+          imageHeight={result?.height || preview?.height}
+          savingSingle={savingSingle}
+          saveSingleStatus={saveSingleStatus}
+          onClose={() => setShowSaveSingleModal(false)}
+          onConfirmSave={handleConfirmSaveSingle}
+        />
       )}
     </div>
   );

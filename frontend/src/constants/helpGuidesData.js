@@ -1,448 +1,128 @@
-// ========================================================
-// 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý component & trạng thái)
-// ========================================================
-// (File dữ liệu hằng số thuần túy, không import React)
+// 1. THƯ VIỆN NỀN TẢNG (Dữ liệu hướng dẫn theo luồng thao tác thực tế)
+// 2. THƯ VIỆN BÊN NGOÀI (Không sử dụng)
+// 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (HelpCenter đọc dữ liệu này)
+// 4. CẤU HÌNH (Nội dung cho người sử dụng, không chứa key hoặc tài khoản mẫu)
 
-// ========================================================
-// 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
-// ========================================================
-// (Không có phụ thuộc bên ngoài)
+const paragraph = (content) => ({ type: 'paragraph', content });
+const note = (title, content, level = 'tip') => ({ type: 'callout', title, content, level });
+const steps = (title, items) => ({ type: 'steps', title, items: items.map(([title, desc], index) => ({ step: index + 1, title, desc })) });
+const table = (title, headers, rows) => ({ type: 'table', title, headers, rows });
 
-// ========================================================
-// 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Dữ liệu)
-// ========================================================
-// (Không có phụ thuộc nội bộ)
-
-// ========================================================
-// 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
-// ========================================================
-// (Không áp dụng cho file hằng số)
-
-/**
- * CẤU TRÚC ĐA HÌNH CHO NỘI DUNG HƯỚNG DẪN (Polymorphic Content Block Architecture).
- * Mỗi bài hướng dẫn chứa một mảng các khối nội dung (`blocks`).
- * Từng khối được định danh bởi thuộc tính `type`:
- * - 'paragraph': Đoạn văn bản mô tả, hỗ trợ định dạng in đậm và đánh dấu.
- * - 'steps': Danh sách các bước thao tác cụ thể, có số thứ tự và hướng dẫn.
- * - 'callout': Hộp ghi chú / cảnh báo / mẹo nổi bật ('tip' | 'info' | 'warning').
- * - 'code': Khối hiển thị mã nguồn (GDScript, Python, SQL) kèm nút sao chép.
- * - 'faq': Danh sách các câu hỏi thường gặp (Q&A) tương tác đóng/mở.
- * - 'table': Bảng so sánh thông số, thuộc tính kỹ thuật.
- * - 'preview': Khối xem trước trực quan thông số hoặc kết quả mô phỏng.
- */
-
-/**
- * Danh sách toàn bộ các khu vực và bài viết hướng dẫn chi tiết của Sprite AI.
- */
 export const HELP_GUIDE_CATEGORIES = [
   {
-    id: 'getting-started',
-    title: 'Bắt đầu',
-    description: 'Các khái niệm nền tảng, đăng nhập tài khoản và tạo dự án đầu tiên.',
-    iconName: 'Sparkles',
+    id: 'getting-started', title: 'Bắt đầu với dự án', icon: 'Sparkles',
+    description: 'Tạo dự án và nắm thứ tự từ ảnh mẫu đến tài nguyên game.',
     articles: [
-      {
-        id: 'concepts',
-        title: 'Các khái niệm cơ bản về Sprite & Pixel Art',
-        summary: 'Hiểu về Bounding Box, Sprite Sheet, Frame hoạt họa và Điểm neo chân.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Chào mừng bạn đến với **Sprite AI Studio** – nền tảng tự động hóa xử lý, đo lường giải phẫu và chuẩn hóa đồ họa pixel dành cho các nhà phát triển game indie.'
-          },
-          {
-            type: 'callout',
-            level: 'info',
-            title: 'Khái niệm cốt lõi',
-            content: 'Một Sprite Sheet thường chứa nhiều khung hình (frames) của nhân vật được xếp cạnh nhau. Để nhân vật không bị rung lắc khi di chuyển trong game, tâm chân (Origin) của mọi frame phải thẳng hàng trên trục tọa độ.'
-          },
-          {
-            type: 'steps',
-            title: 'Quy trình chuẩn hóa 4 bước trong ứng dụng:',
-            items: [
-              {
-                step: 1,
-                title: 'Khởi tạo Dự án & Nhập API Key',
-                desc: 'Tạo dự án riêng để lưu cấu hình khóa Gemini hoặc OpenAI trong MySQL.'
-              },
-              {
-                step: 2,
-                title: 'Phân tích mẫu & Sinh Prompt chuẩn',
-                desc: 'Studio phân tích tỉ lệ đầu/thân, bảng màu và sinh ma trận prompt 15 frame.'
-              },
-              {
-                step: 3,
-                title: 'Tạo ảnh AI & Xử lý cắt ô',
-                desc: 'Sinh ảnh Sprite Sheet bằng AI, sau đó cắt viền Bounding Box tự động.'
-              },
-              {
-                step: 4,
-                title: 'Kiểm thử Godot & Xuất tài nguyên',
-                desc: 'Xem nhân vật chạy nhảy thử trên nền map và xuất file SpriteFrames cho Godot 4.'
-              }
-            ]
-          },
-          {
-            type: 'faq',
-            title: 'Câu hỏi thường gặp về chuẩn Pixel Art',
-            items: [
-              {
-                q: 'Tại sao nhân vật thường bị giật hình khi đưa vào game engine?',
-                a: 'Hiện tượng này xảy ra do kích thước bounding box giữa các frame không đều nhau, hoặc điểm neo chân (Origin 0,0) đặt sai vị trí trung tâm.'
-              },
-              {
-                q: 'Kích thước chuẩn nào tối ưu nhất cho game Pixel?',
-                a: 'Các kích thước phổ biến gồm 16x16, 32x32, 48x48 và 64x64 pixel. Hệ thống tự động căn chỉnh tỉ lệ chuẩn xác theo bội số.'
-              }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'auth-accounts',
-        title: 'Đăng ký, Đăng nhập & Tài khoản kiểm thử',
-        summary: 'Hướng dẫn sử dụng tài khoản Origin kiểm thử và quản trị Admin.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Hệ thống hỗ trợ 3 phân quyền tài khoản: **Người dùng cá nhân (User)**, **Tài khoản kiểm thử (Origin)** và **Quản trị viên (Admin)**.'
-          },
-          {
-            type: 'callout',
-            level: 'tip',
-            title: 'Mẹo kiểm thử nhanh (Không cần tạo tài khoản)',
-            content: 'Khi bạn chạy dự án lên, hệ thống sẽ **tự động đăng nhập sẵn vào tài khoản origin@gmail.com** (User ID: 2). Tài khoản này được bảo vệ vĩnh viễn và không thể bị xóa.'
-          },
-          {
-            type: 'table',
-            title: 'Bảng đối chiếu quyền hạn tài khoản:',
-            headers: ['Loại tài khoản', 'Tên đăng nhập', 'Mật khẩu', 'Quyền hạn chính'],
-            rows: [
-              ['Quản trị viên (Admin)', 'admin', '1', 'Toàn quyền xem danh sách người dùng, theo dõi số dự án và xóa tài khoản vi phạm.'],
-              ['Tài khoản Kiểm thử', 'origin@gmail.com', '123456', 'Sở hữu sẵn dự án mẫu ID = 2, đầy đủ sprite, 15 frame và đội hình Godot.'],
-              ['Người dùng mới', 'email@gmail.com', '(Tự đặt)', 'Tạo dự án độc lập, lưu API Key riêng và quản lý kho sprite cá nhân.']
-            ]
-          },
-          {
-            type: 'steps',
-            title: 'Các bước đăng ký tài khoản mới:',
-            items: [
-              {
-                step: 1,
-                title: 'Nhập Họ, Tên đệm và Tên',
-                desc: 'Điền tên thật để hiển thị trên danh thiếp tài khoản ở góc dưới Sidebar.'
-              },
-              {
-                step: 2,
-                title: 'Nhập Tên tài khoản định dạng Gmail',
-                desc: 'Bắt buộc phải có đuôi @gmail.com hợp lệ. Hệ thống sẽ báo đỏ nếu nhập sai cú pháp.'
-              },
-              {
-                step: 3,
-                title: 'Nhập mật khẩu và bấm "Tạo Tài Khoản Mới"',
-                desc: 'Hệ thống sẽ tạo tài khoản và tự động đăng nhập vào giao diện Studio.'
-              }
-            ]
-          }
-        ]
-      },
-      {
-        id: 'manage-projects',
-        title: 'Quản lý Dự án & Cấu trúc Dữ liệu MySQL',
-        summary: 'Cách tạo dự án mới, lưu khóa API độc lập và dọn dẹp dự án cũ.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Mọi tài nguyên trong Sprite AI Studio đều được phân vùng theo từng **Dự án riêng biệt**. Điều này giúp bạn có thể làm đồng thời nhiều tựa game với phong cách đồ họa khác nhau.'
-          },
-          {
-            type: 'callout',
-            level: 'warning',
-            title: 'Lưu ý khi xóa dự án',
-            content: 'Khi xóa một dự án, toàn bộ dữ liệu phụ thuộc gồm ảnh Sprite, 15 Frame hoạt họa, map nền và preset giải phẫu sẽ bị xóa sạch khỏi MySQL để tránh rác cơ sở dữ liệu.'
-          },
-          {
-            type: 'steps',
-            title: 'Cách khởi tạo dự án mới:',
-            items: [
-              {
-                step: 1,
-                title: 'Bấm nút "+ Tạo dự án"',
-                desc: 'Nút màu tím nằm ở góc trên màn hình "Dự án của tôi".'
-              },
-              {
-                step: 2,
-                title: 'Đặt tên cho dự án',
-                desc: 'Ví dụ: "Game Hiệp Sĩ Gothic", "Nông Trại Pixel"...'
-              },
-              {
-                step: 3,
-                title: 'Vào "Cài đặt dự án" để dán API Key',
-                desc: 'Cấu hình Gemini hoặc OpenAI một lần duy nhất, key sẽ được lưu bảo mật trong MySQL.'
-              }
-            ]
-          }
-        ]
-      }
-    ]
+      { id: 'concepts', title: 'Luồng làm việc từ đầu đến cuối', summary: 'Ảnh tham chiếu → phân tích → prompt → tạo ảnh → chỉnh sửa → thử nghiệm và xuất.', blocks: [
+        paragraph('Sprite là ảnh nhân vật hoặc vật thể dùng trong game. Sprite sheet chứa nhiều khung hình trên một tấm ảnh. Bạn có thể bắt đầu bằng ảnh mẫu để tạo ảnh mới, hoặc đưa sprite sheet có sẵn vào Workspace để xử lý.'),
+        steps('Một quy trình đầy đủ', [
+          ['Mở hoặc tạo dự án', 'Mỗi dự án có kho tài nguyên và cấu hình tạo ảnh riêng.'],
+          ['Phân tích ảnh tham chiếu', 'Nạp ảnh, đo kích thước cần dùng và phân tích bảng màu. Chuyển ảnh cùng dữ liệu đo sang Tạo ảnh.'],
+          ['Viết prompt và tạo ảnh', 'Nhập mô tả nhân vật; có thể dùng gợi ý nâng cao hoặc dịch trước khi tạo.'],
+          ['Kiểm tra và chỉnh sửa', 'So sánh ảnh API trả về với ảnh sau xử lý. Mở Workspace nếu cần cắt, chỉnh pixel hoặc chuẩn hoá lại.'],
+          ['Lưu và sử dụng lại', 'Dùng kho sprite cho ảnh kết quả; lưu phiên AI khi cần giữ cả ảnh tham chiếu, số đo, màu và prompt.'],
+          ['Thử nghiệm và xuất', 'Đưa nhân vật vào Godot Testbed, kiểm tra chuyển động rồi xuất gói tài nguyên.'],
+        ]),
+        note('Có sprite sheet sẵn?', 'Bạn có thể đi thẳng vào Workspace; không bắt buộc dùng AI để tạo ảnh.'),
+      ] },
+      { id: 'auth-accounts', title: 'Đăng nhập và mở dự án', summary: 'Dùng tài khoản của bạn và chọn đúng dự án trước khi lưu tài nguyên.', blocks: [
+        paragraph('Đăng nhập hoặc đăng ký từ màn hình tài khoản. Từ danh sách dự án, tạo dự án mới hoặc mở dự án đã có. Tài nguyên được đọc và lưu trong phạm vi dự án đang mở.'),
+        note('Kiểm tra tên dự án', 'Trước khi lưu phiên, thêm ảnh hoặc xoá tài nguyên, kiểm tra tên dự án ở đầu màn hình.'),
+      ] },
+      { id: 'manage-projects', title: 'Ảnh sprite và phiên AI khác nhau thế nào?', summary: 'Chọn loại bản lưu phù hợp với dữ liệu bạn muốn giữ.', blocks: [
+        table('Hai cách lưu để dùng lại', ['Mục', 'Dữ liệu giữ lại'], [
+          ['Kho Ảnh Sprite', 'Ảnh gốc từ API hoặc tệp đã nhập, ảnh đã xử lý và các frame còn tồn tại.'],
+          ['Phiên làm việc AI', 'Ảnh tham chiếu, số đo, kết quả phân tích màu, nội dung ô prompt và liên kết tới ảnh kết quả đã lưu.'],
+        ]),
+        note('Ảnh gốc có hai ngữ cảnh', 'Ảnh tham chiếu là ảnh bạn nhập để đo và định hướng tạo nhân vật. Trong chi tiết kết quả, “Ảnh gốc” là ảnh trước xử lý của chính bản lưu sprite đó.'),
+      ] },
+    ],
   },
   {
-    id: 'analysis-prompt',
-    title: 'Phân tích & Prompt Studio',
-    description: 'Bóc tách giải phẫu nhân vật, bảng màu và sinh ma trận 15 Frame hoạt họa.',
-    iconName: 'ScanSearch',
+    id: 'analysis-prompt', title: 'Ảnh mẫu và phân tích', icon: 'ScanSearch',
+    description: 'Nạp ảnh, đo kích thước và lấy bảng màu để dùng khi tạo ảnh.',
     articles: [
-      {
-        id: 'anatomy-metrics',
-        title: 'Giải phẫu nhân vật & Đo lường Pixel',
-        summary: 'Tính toán tỷ lệ đầu/thân, chiều cao và bảng màu cơ bản.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Module **Phân tích & Prompt (Studio)** sử dụng thuật toán thị giác máy tính OpenCV để quét qua ảnh mẫu nhân vật, trích xuất các chỉ số giải phẫu hình học quan trọng.'
-          },
-          {
-            type: 'table',
-            title: 'Các chỉ số giải phẫu chính:',
-            headers: ['Chỉ số', 'Ý nghĩa', 'Giá trị khuyến nghị cho Pixel Art'],
-            rows: [
-              ['Head-to-Body Ratio', 'Tỷ lệ giữa chiều cao đầu và toàn thân', '1:2 (Chibi), 1:3 (Mini Retro), 1:5 (Realistic)'],
-              ['Canvas Padding', 'Khoảng đệm an toàn từ mép ảnh tới nhân vật', 'Từ 2px đến 4px mỗi cạnh'],
-              ['Color Palette', 'Bảng màu chính trích xuất từ trang phục', 'Tối ưu từ 4 đến 16 màu để giữ chất Retro'],
-              ['Base Height', 'Chiều cao tính từ đỉnh đầu đến gót chân', '32px, 48px hoặc 64px']
-            ]
-          },
-          {
-            type: 'callout',
-            level: 'tip',
-            title: 'Bật/Tắt chế độ AI thông minh',
-            content: 'Nếu dự án của bạn tắt tính năng AI, bạn vẫn có thể nhập các chỉ số giải phẫu bằng tay và bấm "Lưu vào kho tài nguyên" bình thường.'
-          }
-        ]
-      },
-      {
-        id: 'matrix-15-frames',
-        title: 'Ma trận hoạt họa 15 khung hình (Action Matrix)',
-        summary: 'Tạo prompt chuẩn hóa cho 5 hành động: Idle, Walk, Attack, Hurt, Die.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Hệ thống chuẩn hóa animation thành **ma trận 15 khung hình chuẩn**: 5 trạng thái hành động, mỗi trạng thái gồm 3 frame nối tiếp nhau.'
-          },
-          {
-            type: 'steps',
-            title: '5 Hành động chuẩn hóa trong ma trận:',
-            items: [
-              { step: 1, title: 'Đứng thở (Idle - 3 frames)', desc: 'Frame 1 (Bắt đầu) -> Frame 2 (Hạ trọng tâm) -> Frame 3 (Nâng lên lặp lại).' },
-              { step: 2, title: 'Bước đi (Walk - 3 frames)', desc: 'Frame 1 (Bước chân phải) -> Frame 2 (Thu chân giữa) -> Frame 3 (Bước chân trái).' },
-              { step: 3, title: 'Tấn công (Attack - 3 frames)', desc: 'Frame 1 (Lấy đà vung vũ khí) -> Frame 2 (Chém tối đa) -> Frame 3 (Thu chiêu).' },
-              { step: 4, title: 'Trúng đòn (Hurt - 3 frames)', desc: 'Frame 1 (Giật lùi về sau) -> Frame 2 (Chớp đỏ chấn thương) -> Frame 3 (Ổn định lại).' },
-              { step: 5, title: 'Gục ngã (Die - 3 frames)', desc: 'Frame 1 (Khuỵu gối) -> Frame 2 (Ngã chạm đất) -> Frame 3 (Nằm im hoàn tất).' }
-            ]
-          },
-          {
-            type: 'callout',
-            level: 'info',
-            title: 'Chuyển đổi ngôn ngữ Song ngữ Anh - Việt',
-            content: 'Mỗi ô prompt trong ma trận đều có nút chuyển ngữ trực tiếp. Bạn có thể xem mô tả bằng tiếng Việt để dễ hình dung, và hệ thống sẽ tự động dùng prompt tiếng Anh khi gửi tới AI sinh ảnh.'
-          }
-        ]
-      }
-    ]
+      { id: 'anatomy-metrics', title: 'Nạp ảnh, đo kích thước và phân tích màu', summary: 'Chuẩn bị ảnh tham chiếu và chuyển đủ dữ liệu sang bước tạo ảnh.', blocks: [
+        steps('Chuẩn bị ảnh mẫu', [
+          ['Nạp ảnh tham chiếu', 'Chọn ảnh rõ nhân vật, đủ đầu và chân; ảnh có nền trong suốt giúp quan sát dễ hơn.'],
+          ['Đo kích thước', 'Dùng công cụ đo trên ảnh để đánh dấu các đoạn cần thiết. Kiểm tra lại điểm đầu và cuối của phép đo.'],
+          ['Phân tích bảng màu', 'Chạy phân tích màu để xem màu và số lượng màu đo được từ ảnh.'],
+          ['Chuyển sang Tạo ảnh', 'Dùng nút chuyển từ màn hình Phân tích để mang ảnh, kích thước và dữ liệu đo sang bước tiếp theo.'],
+        ]),
+        note('Dữ liệu đo dùng để làm gì?', 'Dữ liệu tham chiếu được dùng khi dựng yêu cầu tạo ảnh và chuẩn hoá kích thước nhân vật sau khi API trả ảnh. Chỉ nhập mô tả không thay thế cho việc đo ảnh mẫu.'),
+      ] },
+      { id: 'matrix-15-frames', title: 'Hiểu lưới hoạt hoạ 3 × 5', summary: 'Ba góc nhìn, mỗi góc gồm tư thế đứng và bốn pha bước đi.', blocks: [
+        paragraph('Template tạo ảnh hiện yêu cầu đúng 15 frame, sắp thành 3 hàng × 5 cột. Đây là các góc nhìn và pha đi bộ, không phải năm nhóm hành động tấn công, trúng đòn hay gục ngã.'),
+        table('Các hàng trong yêu cầu tạo ảnh', ['Hàng', 'Góc nhìn'], [['1', 'Nhìn chính diện'], ['2', 'Nhìn ngang 90°, quay trái trong yêu cầu tạo ảnh'], ['3', 'Nhìn từ phía sau']]),
+        table('Các cột trong mỗi hàng', ['Cột', 'Tư thế'], [['1', 'Đứng tự nhiên (Idle)'], ['2', 'Tiếp đất A'], ['3', 'Chuyển bước A'], ['4', 'Tiếp đất B'], ['5', 'Chuyển bước B']]),
+        note('Kiểm tra kết quả thực tế', 'AI có thể tạo sai ô hoặc sai tư thế. Sau xử lý, hàng nhìn ngang có thể được lật theo hướng dùng trong Testbed; hãy kiểm tra ảnh và các frame trước khi xuất.'),
+      ] },
+    ],
   },
   {
-    id: 'image-generation',
-    title: 'Tạo ảnh AI Sprite Sheet',
-    description: 'Sinh chuỗi khung hình pixel bằng Google Gemini Imagen 3 hoặc OpenAI.',
-    iconName: 'Sparkles',
+    id: 'image-generation', title: 'Cấu hình và tạo ảnh AI', icon: 'Sparkles',
+    description: 'Chọn nguồn API, viết prompt và so sánh kết quả trước/sau xử lý.',
     articles: [
-      {
-        id: 'ai-providers',
-        title: 'Cấu hình & Sử dụng Google Gemini / OpenAI',
-        summary: 'Cách lấy key miễn phí và tối ưu prompt để AI vẽ sprite đồng bộ.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Màn hình **Tạo ảnh AI** cho phép bạn biến các mô tả giải phẫu thành ảnh Sprite Sheet chân thực chỉ trong vài giây.'
-          },
-          {
-            type: 'callout',
-            level: 'tip',
-            title: 'Đề xuất nhà cung cấp miễn phí',
-            content: 'Google Gemini (Imagen 3) hoàn toàn miễn phí khi đăng ký qua Google AI Studio, có tốc độ sinh ảnh cực nhanh và hỗ trợ tái hiện phong cách Pixel Art rất tốt.'
-          },
-          {
-            type: 'code',
-            language: 'bash',
-            title: 'Ví dụ cấu trúc prompt AI tối ưu cho Pixel Art:',
-            code: 'pixel art sprite sheet of a dark gothic knight, 16-bit retro style, side view walking animation, clean transparent background, flat colors, no anti-aliasing, sharp edges, game asset'
-          },
-          {
-            type: 'steps',
-            title: 'Chuyển tiếp ảnh sau khi sinh xong:',
-            items: [
-              {
-                step: 1,
-                title: 'Chuyển sang Xử lý ảnh',
-                desc: 'Bấm nút "Chuyển sang Cắt & Chuẩn Hóa" để thuật toán phân tách từng frame.'
-              },
-              {
-                step: 2,
-                title: 'Chuyển sang Thử nghiệm Godot',
-                desc: 'Bấm nút "Thử nghiệm trong Godot" để chạy thử ngay trên sàn đất pixel.'
-              }
-            ]
-          }
-        ]
-      }
-    ]
+      { id: 'ai-providers', title: 'Chọn nguồn API và lưu cấu hình', summary: 'Phân biệt Mặc định hệ thống, Google Gemini và OpenAI.', blocks: [
+        table('Nguồn cấu hình tạo ảnh', ['Lựa chọn', 'Cách sử dụng'], [['Mặc định hệ thống', 'Dùng cấu hình hệ thống đang có. Nhà cung cấp thực tế được ghi trên thanh Nguồn API, có thể là Cloudflare.'], ['Google Gemini', 'Dùng key và model Gemini riêng của dự án.'], ['OpenAI', 'Dùng key và model OpenAI riêng của dự án.']]),
+        steps('Chuyển nguồn đang dùng', [['Chọn nguồn', 'Bấm vào một lựa chọn để chỉnh biểu mẫu. Thao tác này chưa chuyển API đang sử dụng.'], ['Lưu và sử dụng', 'Hệ thống kiểm tra cấu hình trước khi lưu. Nếu không hợp lệ, sửa key/model theo thông báo rồi thử lại.'], ['Xem thanh Nguồn API', 'Thanh phía trên phản ánh nguồn, nhà cung cấp và model thực sự đã lưu.']]),
+        note('Kiểm tra kết nối không phải lưu', 'Nút Kiểm tra kết nối dùng để thử cấu hình. Chỉ sau khi lưu thành công, lựa chọn mới có hiệu lực. Chuyển sang mặc định không xoá key riêng đã lưu.'),
+      ] },
+      { id: 'write-and-generate', title: 'Viết prompt, dùng gợi ý và tạo ảnh', summary: 'Ô prompt là nội dung bạn quyết định sử dụng; gợi ý nâng cao chỉ thay thế khi được áp dụng.', blocks: [
+        steps('Từ mô tả tới ảnh kết quả', [['Nhập mô tả nhân vật', 'Mô tả ngoại hình, trang phục, màu sắc và phụ kiện trong ô prompt.'], ['Nâng cao prompt nếu cần', 'Dùng gợi ý AI, đọc lại rồi bấm áp dụng nếu phù hợp. Gợi ý chưa áp dụng không thay đổi nội dung ô prompt.'], ['Dịch nếu cần', 'Kiểm tra nội dung sau khi dịch. Chế độ AI Online/Local của chức năng hỗ trợ tách biệt với nhà cung cấp tạo ảnh.'], ['Tạo ảnh', 'Bấm nút tạo ảnh. Template hệ thống ghép mô tả cùng quy tắc bố cục và dữ liệu tham chiếu; không cần tự nhập toàn bộ template.'], ['Xem kết quả', 'So sánh ảnh gốc từ API, sheet sau xử lý và các frame. Dữ liệu đo tham chiếu được dùng để co ảnh khi có đủ điều kiện.']]),
+        note('Tạo ảnh và lưu phiên là hai thao tác', 'Ảnh kết quả đã lưu vào kho không có nghĩa toàn bộ ảnh tham chiếu, số đo, màu và prompt đã được lưu thành một phiên. Dùng nút Lưu phiên khi muốn mở lại đầy đủ.'),
+      ] },
+    ],
   },
   {
-    id: 'sprite-processing',
-    title: 'Xử lý ảnh & Chuẩn hóa',
-    description: 'Thuật toán cắt ô, tìm Bounding Box và căn chỉnh điểm neo chân chạm đất.',
-    iconName: 'Image',
+    id: 'sprite-processing', title: 'Workspace và chuẩn hoá ảnh', icon: 'Image',
+    description: 'Cắt frame, chỉnh ảnh và chuẩn hoá trước khi dùng trong game.',
     articles: [
-      {
-        id: 'bounding-box-anchor',
-        title: 'Thuật toán tìm Bounding Box & Căn chỉnh tâm neo',
-        summary: 'Tự động loại bỏ viền trong suốt và neo gót chân nhân vật tại Origin (0, 0).',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Trong màn hình **Xử lý ảnh (Workspace)**, hệ thống sử dụng thư viện **NumPy & Pillow** để phân tích kênh Alpha (độ trong suốt) của ảnh, xác định chính xác hộp bao chữ nhật nhỏ nhất ôm trọn nhân vật.'
-          },
-          {
-            type: 'steps',
-            title: 'Các bước tính toán thuật toán:',
-            items: [
-              {
-                step: 1,
-                title: 'Quét mảng điểm ảnh (Alpha Thresholding)',
-                desc: 'Lọc bỏ tất cả pixel có độ trong suốt nhỏ hơn 10%.'
-              },
-              {
-                step: 2,
-                title: 'Xác định tọa độ cực trị [MinX, MinY, MaxX, MaxY]',
-                desc: 'Tìm điểm cao nhất của đầu và điểm thấp nhất của gót chân.'
-              },
-              {
-                step: 3,
-                title: 'Căn chỉnh điểm neo chân (Origin 0,0)',
-                desc: 'Đặt tâm chân của nhân vật vào chính giữa trục X ở mép đáy của ô hình, giúp mọi frame khi lặp lại đều đứng cố định trên mặt đất.'
-              }
-            ]
-          },
-          {
-            type: 'callout',
-            level: 'info',
-            title: 'Khả năng xuất đa định dạng',
-            content: 'Sau khi xử lý, bạn có thể tải về từng frame đơn lẻ dạng PNG trong suốt hoặc tải toàn bộ bộ ảnh nén dưới dạng file ZIP.'
-          }
-        ]
-      }
-    ]
+      { id: 'bounding-box-anchor', title: 'Cắt frame và căn chỉnh trong Workspace', summary: 'Chọn lưới phù hợp, kiểm tra vùng ảnh và điểm neo chân.', blocks: [
+        steps('Xử lý một sprite sheet', [['Mở đúng ảnh', 'Từ chi tiết kho sprite, chọn ảnh gốc hoặc ảnh đã xử lý rồi mở Workspace. Bạn cũng có thể nhập tệp riêng.'], ['Kiểm tra cách chia ô', 'Đặt hàng/cột hoặc lưới cắt phù hợp với ảnh thực tế. Không ép mọi sheet thành 3 × 5 nếu nguồn có bố cục khác.'], ['Chuẩn hoá và chỉnh sửa', 'Kiểm tra vùng bao nhân vật, kích thước khung và điểm neo. Dùng công cụ chỉnh pixel nếu cần sửa chi tiết.'], ['Xem lại các frame', 'Kiểm tra phần đầu, vũ khí, chân và khoảng trống giữa các khung trước khi lưu hoặc đưa sang Testbed.']]),
+        note('Không lẫn hai phiên bản ảnh', 'Mở ảnh gốc không được hiểu là nạp lại các frame của ảnh đã xử lý. Chọn đúng phiên bản trong Chi tiết trước khi thao tác.'),
+      ] },
+    ],
   },
   {
-    id: 'godot-engine',
-    title: 'Thử nghiệm Godot & Xuất game',
-    description: 'Kiểm tra nhịp chạy hoạt họa, so sánh tỉ lệ và xuất SpriteFrames .tres.',
-    iconName: 'Gamepad2',
+    id: 'saved-assets', title: 'Lưu và mở lại trong dự án', icon: 'BookOpen',
+    description: 'Quản lý ảnh trong kho và khôi phục công việc bằng phiên AI.',
     articles: [
-      {
-        id: 'godot-testbed',
-        title: 'Phòng thử nghiệm hoạt họa Godot Testbed',
-        summary: 'Điều khiển di chuyển nhân vật bằng phím A/D/Space và so sánh tỉ lệ pixel.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: '**Godot Testbed** mô phỏng chân thực môi trường vật lý 2D của Godot Engine 4 ngay trên trình duyệt web.'
-          },
-          {
-            type: 'table',
-            title: 'Phím tắt điều khiển nhân vật thử nghiệm:',
-            headers: ['Phím bấm', 'Hành động mô phỏng', 'Ghi chú'],
-            rows: [
-              ['A hoặc Mũi tên trái (←)', 'Di chuyển sang trái', 'Tự động lật hướng sprite (Flip H)'],
-              ['D hoặc Mũi tên phải (→)', 'Di chuyển sang phải', 'Chạy hoạt họa bước đi (Walk loop)'],
-              ['Space (Phím cách)', 'Nhảy lên (Jump)', 'Mô phỏng gia tốc trọng lực gravity = 980'],
-              ['J hoặc Chuột trái', 'Tấn công (Attack)', 'Chạy 3 frame chém vũ khí'],
-              ['K hoặc Chuột phải', 'Trúng đòn (Hurt)', 'Chớp đỏ và giật lùi quán tính']
-            ]
-          },
-          {
-            type: 'code',
-            language: 'gdscript',
-            title: 'Cấu trúc tệp SpriteFrames .tres xuất ra cho Godot 4:',
-            code: `[gd_resource type="SpriteFrames" format=3]
-
-[resource]
-animations = [{
-"frames": [{
-"duration": 1.0,
-"texture": SubResource("AtlasTexture_01")
-}, {
-"duration": 1.0,
-"texture": SubResource("AtlasTexture_02")
-}],
-"loop": true,
-"name": &"walk",
-"speed": 8.0
-}]`
-          },
-          {
-            type: 'callout',
-            level: 'tip',
-            title: 'Tải Map nền tùy chỉnh',
-            content: 'Bạn có thể kéo thả một bức ảnh phong cảnh rừng rậm, lâu đài hoặc hầm ngục vào để xem nhân vật đứng trên sàn đất thực tế.'
-          }
-        ]
-      }
-    ]
+      { id: 'sprite-vault', title: 'Chọn ảnh, tải về và xoá trong kho sprite', summary: 'Thao tác ở danh sách và thao tác trong Chi tiết có phạm vi khác nhau.', blocks: [
+        steps('Làm việc với một bản lưu', [['Mở Chi tiết', 'Từ Kho Ảnh Sprite, bấm Chi tiết để xem các phiên bản ảnh còn tồn tại.'], ['Chọn phiên bản', 'Bấm ảnh gốc hoặc ảnh đã xử lý. Viền và dấu chọn cho biết ảnh đang được thao tác.'], ['Chọn hành động', 'Tải PNG, mở Workspace hoặc thử Godot sẽ dùng đúng ảnh được chọn.']]),
+        table('Phạm vi xoá', ['Vị trí / hành động', 'Dữ liệu bị xoá'], [['Xoá bản lưu ở danh sách', 'Toàn bộ sprite và frame đi kèm.'], ['Xoá ảnh gốc trong Chi tiết', 'Ảnh gốc của bản lưu; giữ ảnh đã xử lý và frame nếu còn.'], ['Xoá ảnh đã xử lý trong Chi tiết', 'Ảnh đã xử lý và frame của nó; giữ ảnh gốc nếu còn.'], ['Xoá phiên bản cuối cùng', 'Xoá luôn bản ghi không còn ảnh.']]),
+        note('Đọc kỹ xác nhận', 'Xoá là thay đổi dữ liệu đã lưu, không chỉ ẩn ảnh trên giao diện. Ảnh đang được phiên AI tham chiếu cũng có thể không mở lại được sau khi bị xoá.', 'warning'),
+      ] },
+      { id: 'ai-sessions', title: 'Lưu phiên AI và mở lại để chỉnh sửa', summary: 'Giữ ảnh tham chiếu, số đo, màu, prompt và các liên kết ảnh kết quả.', blocks: [
+        steps('Lưu và mở lại một phiên', [['Chuẩn bị nội dung', 'Chuyển ảnh và kết quả phân tích sang Tạo ảnh. Nhập hoặc chỉnh nội dung ô prompt.'], ['Lưu phiên', 'Mở nút Lưu phiên AI, nhập tên rồi xác nhận Lưu phiên vào dự án. Nếu đang chỉnh bản đã có, dùng Cập nhật phiên; dùng Lưu thành bản mới để tạo bản riêng.'], ['Liên kết thêm kết quả', 'Sau khi tạo thêm ảnh đã được lưu vào kho, bấm cập nhật phiên để giữ các liên kết mới.'], ['Xem từ dự án', 'Trong kho tài nguyên, mở Phiên làm việc AI, chọn một bản lưu rồi xem chi tiết.'], ['Mở lại để chỉnh sửa', 'Nạp lại ảnh, số đo, màu, prompt và ảnh kết quả vào các màn hình tương ứng. Thao tác mở lại không tự chạy AI.']]),
+        note('Chỉ một nội dung prompt được lưu', 'Phiên giữ đúng chữ trong ô prompt lúc bấm lưu. Gợi ý nâng cao ở khung riêng không được lưu; nếu đã áp dụng vào ô prompt thì nội dung đó được lưu như nội dung thông thường.'),
+        note('Ảnh kết quả vẫn nằm trong kho', 'Liên kết Xem ảnh trong kho dẫn tới bản lưu sprite. Nếu ảnh đã bị xoá, phần dữ liệu còn lại của phiên vẫn có thể xem được. Chỉ coi là đã lưu khi giao diện báo lưu thành công.'),
+      ] },
+    ],
   },
   {
-    id: 'account-security',
-    title: 'Hồ sơ & Tài khoản',
-    description: 'Đổi ảnh đại diện, chỉnh sửa thông tin cá nhân và quản trị phân quyền.',
-    iconName: 'Users',
+    id: 'godot-engine', title: 'Thử nghiệm và xuất Godot', icon: 'Gamepad2',
+    description: 'Kiểm tra chuyển động và đóng gói tài nguyên cho Godot 4.',
     articles: [
-      {
-        id: 'profile-modal-guide',
-        title: 'Chỉnh sửa Hồ sơ & Đổi ảnh đại diện',
-        summary: 'Nhấp chuột vào ảnh đại diện ở đáy Sidebar để mở hộp thoại cài đặt.',
-        blocks: [
-          {
-            type: 'paragraph',
-            content: 'Bạn có thể tùy biến thông tin cá nhân của mình bất kỳ lúc nào bằng cách nhấp chuột trực tiếp vào **Ảnh đại diện** ở góc dưới cùng bên trái thanh Sidebar.'
-          },
-          {
-            type: 'steps',
-            title: 'Các tính năng trong hộp thoại Hồ sơ cá nhân:',
-            items: [
-              {
-                step: 1,
-                title: 'Đổi ảnh đại diện từ máy tính',
-                desc: 'Chọn file ảnh PNG, JPG hoặc WebP (tối đa 4MB). Ảnh sẽ được nén Base64 và lưu vĩnh viễn trong CSDL MySQL.'
-              },
-              {
-                step: 2,
-                title: 'Sửa Họ, Tên đệm và Tên',
-                desc: 'Họ tên sẽ được cập nhật tự động hiển thị trên thanh điều hướng.'
-              },
-              {
-                step: 3,
-                title: 'Đổi tên tài khoản Gmail',
-                desc: 'Hệ thống tự động kiểm tra định dạng @gmail.com và kiểm tra chống trùng lặp với người dùng khác.'
-              },
-              {
-                step: 4,
-                title: 'Đổi mật khẩu an toàn',
-                desc: 'Cần nhập chính xác mật khẩu hiện tại trước khi đặt mật khẩu mới.'
-              }
-            ]
-          }
-        ]
-      }
-    ]
-  }
+      { id: 'godot-testbed', title: 'Kiểm tra nhân vật trong Godot Testbed', summary: 'Xem lại frame và chuyển động trước khi xuất ZIP.', blocks: [
+        steps('Kiểm tra trước khi xuất', [['Đưa ảnh vào Testbed', 'Chọn ảnh trong Chi tiết kho sprite hoặc chuyển từ màn hình tạo/xử lý ảnh.'], ['Kiểm tra khung hình', 'Xem thứ tự frame, hướng nhìn, điểm neo và kích thước của nhân vật. Điều chỉnh các ô hoạt hoạ khi cần.'], ['Thử di chuyển', 'Dùng WASD để di chuyển; TAB đổi nhân vật, phím số chọn nhanh. Có thể kéo chuột để đổi vị trí trong sân thử.'], ['Lưu hoặc xuất', 'Lưu nhân vật để dùng lại trong dự án. Khi đủ điều kiện xuất, tải gói ZIP Godot 4 từ nút Xuất.']]),
+        note('Xuất tài nguyên, không phải trò chơi hoàn chỉnh', 'Gói xuất phục vụ việc đưa nhân vật vào Godot. Kiểm tra các cảnh báo về frame và bố cục nếu nút xuất đang bị khoá.'),
+      ] },
+    ],
+  },
+  {
+    id: 'account-security', title: 'Tài khoản và trợ giúp', icon: 'Users',
+    description: 'Quản lý hồ sơ và biết chỗ kiểm tra khi gặp lỗi.',
+    articles: [
+      { id: 'profile-modal-guide', title: 'Hồ sơ tài khoản và kiểm tra lỗi thường gặp', summary: 'Phân biệt lỗi cấu hình, lỗi AI và dữ liệu chưa được lưu.', blocks: [
+        paragraph('Mở hồ sơ từ khu vực tài khoản để xem hoặc chỉnh thông tin được hỗ trợ. Không đưa API key vào prompt, tên bản lưu hoặc ảnh chụp chia sẻ công khai.'),
+        { type: 'faq', title: 'Khi thao tác chưa cho kết quả', items: [
+          { q: 'Đã chọn OpenAI nhưng thanh trên vẫn ghi nhà cung cấp khác?', a: 'Lựa chọn trong biểu mẫu chưa có hiệu lực cho đến khi Lưu và sử dụng thành công. Xem thanh Nguồn API để biết cấu hình thực tế.' },
+          { q: 'Gợi ý nâng cao hoặc dịch không hoạt động?', a: 'Kiểm tra chế độ AI Online/Local và thông báo của đúng chức năng. Key tạo ảnh không phải cấu hình chung cho mọi chức năng AI.' },
+          { q: 'Mất số đo sau khi tải lại trang?', a: 'Dữ liệu chưa lưu thành phiên có thể chỉ nằm trong phiên làm việc trên trình duyệt. Mở lại bản lưu trong Phiên làm việc AI nếu đã lưu thành công.' },
+          { q: 'Lưu hoặc mở phiên báo lỗi?', a: 'Giữ nội dung đang nhập, đọc thông báo và thử lại. Không coi thao tác là đã lưu nếu máy chủ chưa xác nhận thành công.' },
+        ] },
+      ] },
+    ],
+  },
 ];

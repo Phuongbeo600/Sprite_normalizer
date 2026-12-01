@@ -85,6 +85,12 @@ export function useBidirectionalTranslation({
   }, [mode, projectId]);
 
   /** Đổi hướng dịch tiếp theo của nút (ví dụ 'en' hoặc 'vi'). */
+  const cancelTranslation = () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setTranslatingDirection('');
+  };
+
   const resetTargetLang = (nextLang = defaultTargetLang) => {
     setTargetLang(nextLang);
   };
@@ -147,6 +153,7 @@ export function useBidirectionalTranslation({
     translateTargetLang: targetLang,
     translatingDirection,
     resetTargetLang,
+    cancelTranslation,
     handleToggleTranslate,
   };
 }

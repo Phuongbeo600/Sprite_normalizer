@@ -67,7 +67,7 @@ class TestImagePostProcessing(unittest.TestCase):
                 original_data = original.b64_data
                 response = ImageGenResponse(provider_used='openai', model_used='test', images=[original])
                 with patch('backend.services.image_gen_service.AiCredentialsService.resolve_image_configuration',
-                           return_value={'api_key': 'test', 'provider': 'openai', 'base_url': None, 'model': 'test'}), \
+                           return_value={'api_key': 'test', 'provider': 'openai', 'base_url': None, 'model': 'test', 'ready': True}), \
                      patch('backend.services.image_gen_service.load_fixed_reference_image_2_b64', return_value=None), \
                      patch('backend.services.image_gen_service.build_prompt_from_request', return_value='prompt'), \
                      patch('backend.services.image_gen_service.ImageGenProviderFactory.get_provider') as factory:

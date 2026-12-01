@@ -19,12 +19,13 @@ from sqlalchemy.orm import Session
 from backend.db import get_db
 # get_current_user_optional, check_project_access: Dependency xác thực và kiểm tra quyền sở hữu dự án
 from backend.api.dependencies import get_current_user_optional, check_project_access
+# DuplicateNameError: Ngoại lệ khi trùng tên dự án trong phạm vi chủ sở hữu
+from backend.core.naming import DuplicateNameError
 # ProjectService: Dịch vụ nghiệp vụ quản lý dự án
-from backend.services.project_service import ProjectService
-# Schemas: DTO cấu hình API dự án và lưu trữ bản phân tích preset
+from backend.services.project_service import ProjectService, ImageConfigurationValidationError
+# Schemas: DTO cấu hình API dự án
 from backend.schemas.project import (
     ProjectApiConfigRequest,
-    SaveCharacterPresetRequest,
     ProjectTestConnectionRequest
 )
 
@@ -48,7 +49,6 @@ __all__ = [
     "project_service",
     "get_project_service",
     "ProjectApiConfigRequest",
-    "SaveCharacterPresetRequest",
     "ProjectTestConnectionRequest"
 ]
 
@@ -83,6 +83,8 @@ def create_project(
             "message": "Tạo dự án thành công!",
             "data": new_project
         }
+    except DuplicateNameError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -118,6 +120,8 @@ def update_project(
         if not success:
             raise HTTPException(status_code=404, detail="Không tìm thấy dự án để cập nhật.")
         return {"status": "success", "message": "Cập nhật dự án thành công!"}
+    except DuplicateNameError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
@@ -160,7 +164,7 @@ def get_project_api_config(
     Kiểm tra và lấy trạng thái API Key của dự án từ CSDL MySQL (có kiểm tra quyền sở hữu):
     - Trả về gemini_has_key / openai_has_key (True/False).
     - Trả về gemini_masked_key / openai_masked_key (dạng AIzaSy...****).
-    - Trả về vision_model, image_gen_model, chat_model đã cấu hình.
+    - Trả về nguồn tạo ảnh và model độc lập của Gemini/OpenAI, cùng model nghiệp vụ khác.
     - Tuyệt đối không trả về raw key đầy đủ ra client.
     """
     check_project_access(db, project_id, current_user)
@@ -175,11 +179,9 @@ def get_project_api_config(
             "gemini_masked_key": config["gemini_masked_key"],
             "openai_has_key": config["openai_has_key"],
             "openai_masked_key": config["openai_masked_key"],
-            "openai_base_url": config["openai_base_url"],
-            "ai_enabled": config.get("ai_enabled", True),
-            "vision_model": config.get("vision_model", ""),
-            "image_gen_model": config.get("image_gen_model", ""),
-            "chat_model": config.get("chat_model", ""),
+            "image_gen_source": config["image_gen_source"],
+            "gemini_image_gen_model": config["gemini_image_gen_model"],
+            "openai_image_gen_model": config["openai_image_gen_model"],
         }
         return {"status": "success", "data": safe_config}
     except ValueError as e:
@@ -206,16 +208,16 @@ def update_project_api_config(
             api_provider=req.api_provider,
             gemini_api_key=req.gemini_api_key,
             openai_api_key=req.openai_api_key,
-            openai_base_url=req.openai_base_url,
-            ai_enabled=req.ai_enabled,
-            vision_model=req.vision_model,
-            image_gen_model=req.image_gen_model,
-            chat_model=req.chat_model,
+            image_gen_source=req.image_gen_source,
+            gemini_image_gen_model=req.gemini_image_gen_model,
+            openai_image_gen_model=req.openai_image_gen_model,
         )
         return {
             "status": "success",
             "message": "Đã lưu cấu hình API và các mô hình vào dự án thành công trong MySQL!"
         }
+    except ImageConfigurationValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -240,122 +242,12 @@ def test_project_connection(
             db=db,
             project_id=project_id,
             api_key=req.api_key,
-            provider=req.provider,
-            base_url=req.base_url,
+            image_gen_source=req.image_gen_source,
             model=req.model,
         )
     except Exception as e:
         return {
             "status": "error",
             "message": f"Lỗi khi kiểm tra kết nối: {str(e)}",
-            "provider": req.provider or "gemini"
+            "provider": req.image_gen_source
         }
-
-
-# ========================================================
-# CÁC ENDPOINTS QUẢN LÝ BẢN PHÂN TÍCH & PROMPT (PRESETS)
-# ========================================================
-@projects_router.get("/{project_id}/character-presets")
-def list_character_presets(
-    project_id: int,
-    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
-    db: Session = Depends(get_db)
-):
-    """
-    Lấy danh sách các bản phân tích chỉ số và prompt đã lưu của riêng dự án này (có kiểm tra quyền sở hữu).
-    """
-    check_project_access(db, project_id, current_user)
-    try:
-        presets = project_service.get_character_presets(db, project_id)
-        return {"status": "success", "data": presets}
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Lỗi lấy danh sách hồ sơ đã lưu: {str(e)}")
-
-
-@projects_router.post("/{project_id}/character-presets")
-def create_character_preset(
-    project_id: int,
-    req: SaveCharacterPresetRequest,
-    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
-    db: Session = Depends(get_db)
-):
-    """
-    Lưu một bản phân tích chỉ số giải phẫu pixel và Prompt nhân vật vào dự án trong MySQL (có kiểm tra quyền sở hữu).
-    """
-    check_project_access(db, project_id, current_user)
-    try:
-        created = project_service.create_character_preset(
-            db=db,
-            project_id=project_id,
-            name=req.name,
-            sprite_name=req.sprite_name,
-            metrics_data=req.metrics_data,
-            profile_data=req.profile_data,
-            frame_actions_data=req.frame_actions_data,
-            reference_image=req.reference_image,
-            new_character_concept=req.new_character_concept,
-            outfit_and_colors=req.outfit_and_colors,
-            weapons_and_props=req.weapons_and_props,
-            stature_rule=req.stature_rule,
-            target_direction=req.target_direction,
-            positive_prompt=req.positive_prompt,
-            negative_prompt=req.negative_prompt,
-            technical_notes=req.technical_notes
-        )
-        return {
-            "status": "success",
-            "message": "Đã lưu bản phân tích và Prompt vào hồ sơ dự án thành công!",
-            "data": created
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Lỗi lưu hồ sơ phân tích: {str(e)}")
-
-
-@projects_router.get("/{project_id}/character-presets/{preset_id}")
-def get_character_preset_detail(
-    project_id: int,
-    preset_id: int,
-    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
-    db: Session = Depends(get_db)
-):
-    """
-    Lấy chi tiết toàn bộ số đo hình học, hồ sơ phong cách và prompt của một bản ghi (có kiểm tra quyền sở hữu).
-    """
-    check_project_access(db, project_id, current_user)
-    try:
-        detail = project_service.get_character_preset_by_id(db, preset_id, project_id)
-        if not detail:
-            raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi hồ sơ đã lưu.")
-        return {"status": "success", "data": detail}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Lỗi đọc chi tiết hồ sơ: {str(e)}")
-
-
-@projects_router.delete("/{project_id}/character-presets/{preset_id}")
-def delete_character_preset(
-    project_id: int,
-    preset_id: int,
-    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
-    db: Session = Depends(get_db)
-):
-    """
-    Xóa một bản ghi phân tích và prompt khỏi dự án (có kiểm tra quyền sở hữu).
-    """
-    check_project_access(db, project_id, current_user)
-    try:
-        success = project_service.delete_character_preset(db, preset_id, project_id)
-        if not success:
-            raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi để xóa.")
-        return {"status": "success", "message": "Đã xóa bản ghi hồ sơ thành công!"}
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Lỗi xóa hồ sơ: {str(e)}")

@@ -57,7 +57,7 @@ class TestImageGenerationErrors(unittest.TestCase):
         item = GeneratedImageItem(id='bad', b64_data='aW1hZ2U=', data_url='data:image/png;base64,aW1hZ2U=')
         response = ImageGenResponse(provider_used='openai', model_used='configured', images=[item])
         with patch('backend.services.image_gen_service.AiCredentialsService.resolve_image_configuration', return_value={
-            'api_key': 'secret', 'provider': 'openai', 'base_url': None, 'model': 'configured'}), \
+            'api_key': 'secret', 'provider': 'openai', 'base_url': None, 'model': 'configured', 'ready': True}), \
              patch('backend.services.image_gen_service.load_fixed_reference_image_2_b64', return_value=None), \
              patch('backend.services.image_gen_service.build_prompt_from_request', return_value='prompt'), \
              patch('backend.services.image_gen_service.ImageGenProviderFactory.get_provider') as factory, \
@@ -76,10 +76,13 @@ class TestImageGenerationErrors(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 504)
         post.assert_called_once()
 
-    def test_missing_model_in_status_resolves_provider_default(self):
-        config = {'api_key': 'secret', 'provider': 'openai', 'base_url': None, 'model': None, 'config_source': 'system'}
-        with patch('backend.services.image_gen_service.AiCredentialsService.resolve_image_configuration', return_value=config):
-            self.assertEqual(ImageGenService.get_status()['model'], OpenAiDalleProvider.DEFAULT_MODEL)
+    def test_missing_model_in_status_does_not_use_provider_default(self):
+        """Model hệ thống trống phải báo chưa sẵn sàng, không lén dùng model của provider."""
+        import os
+        with patch.dict(os.environ, {'IMAGE_GEN_PROVIDER': 'openai', 'IMAGE_GEN_API_KEY': 'test-key'}, clear=True):
+            status = ImageGenService.get_status()
+        self.assertIsNone(status['model'])
+        self.assertFalse(status['ready'])
 
     def test_real_transport_cancels_trickling_response_and_releases_slot(self):
         import threading

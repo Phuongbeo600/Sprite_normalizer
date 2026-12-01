@@ -472,6 +472,11 @@
   scrollbar-color: rgba(168, 85, 247, 0.4) rgba(12, 8, 24, 0.4);
 }
 
+/* Giữ nguyên chiều cao tự nhiên của mọi khối con trong Inspector để cuộn dọc mượt, không bị bóp cắt nội dung */
+.atelier-ws-inspector > * {
+  flex-shrink: 0;
+}
+
 .atelier-ws-inspector::-webkit-scrollbar {
   width: 6px;
 }

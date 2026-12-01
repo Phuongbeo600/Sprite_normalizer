@@ -212,7 +212,7 @@ export default function AuthModal({ onLoginSuccess }) {
 
 
   return (
-    <div className="atelier-auth-overlay">
+    <div className="atelier-auth-overlay atelier-auth-screen">
       <div
         className="atelier-auth-box"
         style={{
@@ -237,7 +237,7 @@ export default function AuthModal({ onLoginSuccess }) {
           <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 700, color: '#ffffff' }}>
             Sprite AI Studio
           </h2>
-          <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: 'var(--atl-text-secondary)' }}>
+          <p style={{ margin: '3px 0 0', fontSize: '0.8rem', color: 'var(--atl-text-secondary, #c4b5fd)' }}>
             Hệ thống Chuẩn Hóa &amp; Hoạt Họa Pixel Game
           </p>
         </div>

@@ -494,6 +494,8 @@
    12. KHUNG THẺ GẬP MỞ ACCORDION (COLLAPSIBLE CARDS)
    ============================================================================ */
 .atelier-collapsible-card {
+  /* Ngăn Flexbox ép co chiều cao thẻ làm cắt mất nút khi mở nhiều khung cùng lúc */
+  flex-shrink: 0;
   background: rgba(22, 16, 42, 0.7);
   border: 1px solid rgba(168, 85, 247, 0.2);
   border-radius: 10px;
@@ -578,6 +580,127 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* ============================================================================
+   13. HỘP THOẠI LƯU ẢNH ĐƠN VÀO HỒ SƠ (ATELIER MODAL DIALOG)
+   ============================================================================ */
+.atelier-ws-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 4, 12, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  padding: 16px;
+}
+
+.atelier-ws-modal-panel {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--atl-border-hover);
+  box-shadow: var(--shadow-floating-chat);
+  border-radius: var(--atl-r-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.atelier-ws-modal-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--atl-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--atl-amethyst-soft);
+}
+
+.atelier-ws-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--atl-text-primary);
+}
+
+.atelier-ws-modal-title-wrap h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.atelier-ws-modal-close {
+  background: transparent;
+  border: none;
+  color: var(--atl-text-secondary);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-xs);
+}
+
+.atelier-ws-modal-close:hover {
+  color: var(--atl-text-pure);
+}
+
+.atelier-ws-modal-body {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.atelier-ws-modal-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--atl-text-primary);
+  margin-bottom: 6px;
+}
+
+.atelier-ws-modal-summary {
+  background: var(--atl-bg-input);
+  border: 1px solid var(--atl-border-subtle);
+  border-radius: var(--atl-r-sm);
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  color: var(--atl-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.atelier-ws-modal-status {
+  padding: 10px 12px;
+  border-radius: var(--atl-r-sm);
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--atl-border-amethyst);
+  color: var(--atl-text-primary);
+  background: var(--atl-amethyst-soft);
+}
+
+.atelier-ws-modal-status.is-success {
+  border-color: var(--atl-emerald);
+  background: var(--atl-emerald-glow);
+}
+
+.atelier-ws-modal-status.is-error {
+  border-color: var(--atl-rose);
+  color: var(--atl-text-pure);
+}
+
+.atelier-ws-modal-footer {
+  padding: 12px 18px;
+  border-top: 1px solid var(--atl-border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 

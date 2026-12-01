@@ -13,6 +13,7 @@
 # ========================================================
 from .projects import projects_router
 from .sprites import sprites_router
+from .ai_sessions import ai_sessions_router
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -22,4 +23,5 @@ from .sprites import sprites_router
 __all__ = [
     "projects_router",
     "sprites_router",
+    "ai_sessions_router",
 ]

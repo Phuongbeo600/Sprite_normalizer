@@ -17,8 +17,6 @@ from .base import BaseRepository
 from .project_repository import ProjectRepository
 # UserRepository: Quản lý người dùng và phân quyền
 from .user_repository import UserRepository
-# CharacterPresetRepository: Quản lý preset thông số nhân vật
-from .character_preset_repository import CharacterPresetRepository
 # SpriteRepository: Quản lý ảnh sprite gốc và đã xử lý
 from .sprite_repository import SpriteRepository
 # TestbedRepository: Facade tổng hợp phòng thử nghiệm
@@ -31,8 +29,12 @@ from .testbed_character_repository import TestbedCharacterRepository
 from .testbed_frame_repository import TestbedFrameRepository
 # OfflineChatRepository: Quản lý phiên và lịch sử hội thoại Chatbot RAG Offline
 from .offline_chat_repository import OfflineChatRepository
+# AiSessionRepository: Quản lý các phiên làm việc AI và liên kết ảnh kết quả theo dự án
+from .ai_session_repository import AiSessionRepository
+# WorkspaceSingleRepository, WorkspaceSheetRepository: Hai kho lưu trữ Workspace độc lập
+from .workspace_asset_repository import WorkspaceSheetRepository, WorkspaceSingleRepository
 # Các hàm tiện ích serialize/deserialize JSON an toàn
-from .serializers import safe_json_loads, safe_json_dumps, deserialize_preset_record
+from .serializers import safe_json_loads, safe_json_dumps
 
 # ========================================================
 # 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
@@ -43,14 +45,15 @@ __all__ = [
     "BaseRepository",
     "ProjectRepository",
     "UserRepository",
-    "CharacterPresetRepository",
     "SpriteRepository",
     "TestbedRepository",
     "TestbedMapRepository",
     "TestbedCharacterRepository",
     "TestbedFrameRepository",
     "OfflineChatRepository",
+    "AiSessionRepository",
+    "WorkspaceSingleRepository",
+    "WorkspaceSheetRepository",
     "safe_json_loads",
     "safe_json_dumps",
-    "deserialize_preset_record",
 ]

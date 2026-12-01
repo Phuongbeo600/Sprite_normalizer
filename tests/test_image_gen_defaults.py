@@ -35,7 +35,7 @@ class TestImageGenDefaults(unittest.TestCase):
         """Dự án chưa nhập key dùng trọn bộ cấu hình hệ thống, không lộ khóa."""
         with patch.dict(os.environ, DEFAULTS, clear=True):
             self.assertEqual(ImageGenService.resolve_credentials(),
-                             ("system-image-secret", "openai", "https://images.example/v1"))
+                             ("system-image-secret", "openai", "https://api.openai.com/v1"))
             status = ImageGenService.get_status()
         self.assertTrue(status["ready"])
         self.assertEqual(status["config_source"], "system")
@@ -47,14 +47,14 @@ class TestImageGenDefaults(unittest.TestCase):
         """Provider mặc định Gemini trong CSDL không ghi đè mặc định OpenAI của hệ thống."""
         with patch.dict(os.environ, DEFAULTS, clear=True), patch(
             "backend.services.project_service.ProjectService.get_api_config",
-            return_value={"api_provider": "gemini", "openai_base_url": "https://api.openai.com/v1"},
+            return_value={"api_provider": "gemini"},
         ), patch("backend.services.ai_credentials_service.SessionLocal"):
             self.assertEqual(ImageGenService.resolve_credentials(project_id=9),
-                             ("system-image-secret", "openai", "https://images.example/v1"))
+                             ("system-image-secret", "openai", "https://api.openai.com/v1"))
 
     def test_project_key_overrides_entire_system_config(self):
         """Key riêng được ưu tiên cùng provider, địa chỉ và model riêng."""
-        cfg = {"api_provider": "gemini", "_gemini_raw_key": "project-gemini-key", "image_gen_model": "project-model"}
+        cfg = {"image_gen_source": "gemini", "_gemini_raw_key": "project-gemini-key", "gemini_image_gen_model": "project-model"}
         with patch.dict(os.environ, DEFAULTS, clear=True), patch(
             "backend.services.project_service.ProjectService.get_api_config", return_value=cfg,
         ), patch("backend.services.ai_credentials_service.SessionLocal"):
@@ -82,11 +82,11 @@ class TestImageGenDefaults(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["api_key"], "system-image-secret")
         self.assertEqual(generate.call_args.kwargs["model"], "image-model")
 
-    def test_empty_defaults_preserve_legacy_environment(self):
-        """Chưa cấu hình IMAGE_GEN vẫn tương thích biến môi trường cũ."""
-        with patch.dict(os.environ, {"AI_PROVIDER": "gemini", "GEMINI_API_KEY": "legacy-gemini"}, clear=True):
-            key, provider, _ = ImageGenService.resolve_credentials()
-        self.assertEqual((key, provider), ("legacy-gemini", "gemini"))
+    def test_empty_defaults_do_not_reuse_legacy_environment(self):
+        """Nguồn hệ thống thiếu cấu hình tạo ảnh phải báo lỗi, không lấy cấu hình nghiệp vụ khác."""
+        with patch.dict(os.environ, {"AI_PROVIDER": "openai", "OPENAI_API_KEY": "legacy-key"}, clear=True):
+            with self.assertRaises(ValueError):
+                ImageGenService.resolve_credentials()
 
     def test_inactive_project_key_does_not_change_system_model(self):
         """Key cũ của provider không được chọn không làm lệch model giữa trạng thái và tạo ảnh."""
@@ -100,16 +100,6 @@ class TestImageGenDefaults(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["api_key"], "system-image-secret")
         self.assertEqual(generate.call_args.kwargs["model"], "image-model")
 
-    def test_system_key_respects_project_ai_switch(self):
-        """Key mặc định không tự bật lại tạo ảnh khi người dùng chủ động tắt AI."""
-        cfg = {"api_provider": "gemini", "ai_enabled": False}
-        with patch.dict(os.environ, DEFAULTS, clear=True), patch(
-            "backend.services.project_service.ProjectService.get_api_config", return_value=cfg,
-        ), patch("backend.services.ai_credentials_service.SessionLocal"):
-            status = ImageGenService.get_status(project_id=9)
-        self.assertEqual(status["config_source"], "system")
-        self.assertFalse(status["ready"])
-
     def test_openai_compatible_service_uses_configured_endpoint_and_model(self):
         """Dịch vụ bên thứ ba dùng nguyên URL, key và model cấu hình trong môi trường."""
         response = MagicMock(status_code=200)
@@ -121,7 +111,7 @@ class TestImageGenDefaults(unittest.TestCase):
         ) as post:
             result = ImageGenService.generate_images(ImageGenRequest(prompt="Sprite"))
         self.assertEqual(result.status, "success")
-        self.assertEqual(post.call_args.args[0], "https://images.example/v1/images/generations")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/images/generations")
         self.assertEqual(post.call_args.kwargs["json"]["model"], "image-model")
         self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer system-image-secret")
 
@@ -152,3 +142,24 @@ class TestImageGenDefaults(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 400)
         self.assertIn("IMAGE_GEN_MODEL", error.exception.detail)
         self.assertNotIn(secret, error.exception.detail)
+
+    def test_project_uses_saved_provider_models(self):
+        """Mỗi nhà cung cấp dùng model riêng đã lưu, không bị model hệ thống ghi đè."""
+        openai_cfg = {"image_gen_source": "openai", "_openai_raw_key": "sk-proj-user-key", "openai_image_gen_model": "gpt-image-2.6-sunburst"}
+        gemini_cfg = {"image_gen_source": "gemini", "_gemini_raw_key": "AIza-user-key", "gemini_image_gen_model": "gemini-nano-banana-2.1"}
+        custom_cfg = {"image_gen_source": "openai", "_openai_raw_key": "sk-proj-user-key", "openai_image_gen_model": "gpt-image-1"}
+
+        with patch.dict(os.environ, DEFAULTS, clear=True), patch("backend.services.ai_credentials_service.SessionLocal"):
+            with patch("backend.services.project_service.ProjectService.get_api_config", return_value=openai_cfg):
+                status_openai = ImageGenService.get_status(project_id=1)
+            with patch("backend.services.project_service.ProjectService.get_api_config", return_value=gemini_cfg):
+                status_gemini = ImageGenService.get_status(project_id=2)
+            with patch("backend.services.project_service.ProjectService.get_api_config", return_value=custom_cfg):
+                status_custom = ImageGenService.get_status(project_id=3)
+
+        self.assertEqual(status_openai["config_source"], "project")
+        self.assertEqual(status_openai["model"], "gpt-image-2.6-sunburst")
+        self.assertEqual(status_gemini["config_source"], "project")
+        self.assertEqual(status_gemini["model"], "gemini-nano-banana-2.1")
+        self.assertEqual(status_custom["config_source"], "project")
+        self.assertEqual(status_custom["model"], "gpt-image-1")

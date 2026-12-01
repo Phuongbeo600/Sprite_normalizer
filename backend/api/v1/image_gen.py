@@ -62,7 +62,8 @@ image_gen_router = APIRouter(prefix="/image-gen", tags=["AI Image Generator"])
 def get_image_gen_status(
     project_id: Optional[int] = Query(None, description="Mã dự án để kiểm tra khóa API"),
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    source: Optional[str] = None,
 ):
     """
     Kiểm tra trạng thái cấu hình nhà cung cấp và khóa API hiện hành (có kiểm tra quyền sở hữu nếu truyền project_id).
@@ -71,7 +72,7 @@ def get_image_gen_status(
     if project_id is not None:
         check_project_access(db, project_id, current_user)
     try:
-        return ImageGenService.get_status(project_id=project_id)
+        return ImageGenService.get_status(project_id=project_id, source=source)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     except Exception as e:
@@ -215,7 +216,6 @@ def stream_enhance_prompt_endpoint(
                 sync_iter = await run_local_ai_step(
                     lambda: LocalPromptEnhancerService.stream_enhance_prompt_online(
                         request.prompt,
-                        request.style_preset,
                         configuration=online_config,
                     )
                 )
@@ -235,7 +235,6 @@ def stream_enhance_prompt_endpoint(
                 sync_iter = await run_local_ai_step(
                     LocalPromptEnhancerService.stream_enhance_prompt,
                     request.prompt,
-                    request.style_preset,
                     request.auto_start,
                 )
 

@@ -140,9 +140,8 @@ export function useLocalPromptEnhancer({ projectId } = {}) {
    * Dùng chung pipeline SSE cho cả AI Online (Groq) và AI Local (cổng 8080).
    *
    * @param {string} rawPrompt Văn bản mô tả gốc trong ô nhập liệu.
-   * @param {string|null} [stylePreset=null] Phong cách tham chiếu tùy chọn.
    */
-  const handleEnhancePrompt = async (rawPrompt, stylePreset = null) => {
+  const handleEnhancePrompt = async (rawPrompt) => {
     const cleanPrompt = (rawPrompt || '').trim();
     if (!cleanPrompt || enhancing || togglingEnhancer) return;
     if (!mode) {
@@ -162,7 +161,6 @@ export function useLocalPromptEnhancer({ projectId } = {}) {
 
     await streamEnhancePromptApi({
       prompt: cleanPrompt,
-      stylePreset,
       autoStart: !isOnline,
       signal: controller.signal,
       onStatus: (phase, message) => {

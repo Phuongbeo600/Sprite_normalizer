@@ -70,24 +70,46 @@ export async function analyzeSpriteColors(file, signal) {
 }
 
 /**
- * Lưu trọn gói Sprite Sheet và toàn bộ các frame cắt rời vào một Thư mục trong CSDL MySQL.
- * Hỗ trợ lưu bộ frame đã ép kích thước (Nearest Neighbor) nếu có truyền targetWidth và targetHeight.
+ * Lấy danh sách các bộ frame Sheet đã lưu trong Kho Ảnh Sheet của dự án hiện tại.
  *
- * @param {Object} params Tham số cấu hình gói lưu.
- * @param {File|Blob} params.file Tệp ảnh Sprite Sheet gốc.
+ * @param {number|string} projectId Mã định danh dự án.
+ * @param {AbortSignal} [signal] Tín hiệu hủy yêu cầu mạng.
+ * @returns {Promise<Array<Object>>} Danh sách bộ frame thuộc Kho Ảnh Sheet.
+ */
+export async function fetchWorkspaceSheetPacks(projectId, signal) {
+  const response = await fetch(`/api/workspace/sheet-packs?project_id=${projectId}`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => null);
+    throw new Error(err?.detail || 'Không thể tải danh sách bộ ảnh Sheet của dự án.');
+  }
+  const payload = await response.json();
+  return payload?.items || [];
+}
+
+/**
+ * Lưu từng frame cắt rời hiện tại của Sprite Sheet vào Kho Ảnh Sheet (`workspace_sheet_packs` & `workspace_sheet_frames`).
+ * Không gửi hoặc lưu ảnh Sheet tổng gốc hay ghép lại.
+ *
+ * @param {Object} params Thông số bộ frame cần lưu.
+ * @param {Array<Object>} params.frames Danh sách frame hiện tại trên Workspace.
  * @param {number|string} params.projectId Mã định danh dự án.
- * @param {string} params.folderName Tên thư mục gom nhóm.
+ * @param {string} params.name Tên bộ ảnh Sheet.
+ * @param {string} [params.folderName] Tên thư mục gom nhóm.
  * @param {number} params.rows Số hàng trong lưới cắt.
  * @param {number} params.columns Số cột trong lưới cắt.
- * @param {boolean} [params.autoAnchor=false] Căn tâm và neo chân.
- * @param {number} [params.fps=6] Tốc độ khung hình.
- * @param {number|null} [params.targetWidth] Chiều rộng mục tiêu từng frame đã ép.
- * @param {number|null} [params.targetHeight] Chiều cao mục tiêu từng frame đã ép.
+ * @param {boolean} [params.autoAnchor=false] Cờ căn tâm & neo chân.
+ * @param {number} [params.fps=6] Tốc độ khung hình hoạt họa.
+ * @param {number|null} [params.targetWidth] Chiều rộng từng frame nếu đã ép kích thước.
+ * @param {number|null} [params.targetHeight] Chiều cao từng frame nếu đã ép kích thước.
  * @returns {Promise<Object>} Phản hồi từ máy chủ.
  */
-export async function saveSlicedPackToVault({
-  file,
+export async function saveSheetPackToWorkspaceVault({
+  frames,
   projectId,
+  name,
   folderName,
   rows,
   columns,
@@ -95,31 +117,66 @@ export async function saveSlicedPackToVault({
   fps = 6,
   targetWidth = null,
   targetHeight = null,
-  cuts = null
 }) {
-  const body = new FormData();
-  body.append('file', file);
-  body.append('project_id', String(projectId));
-  body.append('folder_name', folderName);
-  body.append('rows', String(rows));
-  body.append('columns', String(columns));
-  body.append('auto_anchor', String(Boolean(autoAnchor)));
-  body.append('fps', String(fps));
-  Object.entries(gridRequestFields(cuts)).forEach(([name, value]) => body.append(name, value));
-  if (targetWidth && targetHeight) {
-    body.append('target_width', String(targetWidth));
-    body.append('target_height', String(targetHeight));
+  if (!Array.isArray(frames) || frames.length === 0) {
+    throw new Error('Cần ít nhất 1 frame đã cắt để lưu vào Kho Ảnh Sheet.');
   }
 
-  const response = await fetch('/api/sprites/save-sliced-pack', {
+  const body = new FormData();
+  body.append('project_id', String(projectId));
+  body.append('name', name);
+  body.append('folder_name', folderName || name);
+
+  const frameNames = [];
+  const frameIndices = [];
+
+  for (let i = 0; i < frames.length; i += 1) {
+    const frame = frames[i];
+    const index = Number(frame.index ?? i + 1);
+    const frameName = frame.name || `frame_${String(index).padStart(3, '0')}.png`;
+    let frameBlob = frame.blob;
+    if (!frameBlob && frame.url) {
+      const fetchOpts = frame.url.startsWith('/api/') ? { headers: getAuthHeaders() } : undefined;
+      const res = await fetch(frame.url, fetchOpts);
+      if (!res.ok) {
+        throw new Error(`Không đọc được dữ liệu frame "${frameName}" để lưu.`);
+      }
+      frameBlob = await res.blob();
+    }
+    if (!frameBlob) {
+      throw new Error(`Frame "${frameName}" không có dữ liệu ảnh hợp lệ.`);
+    }
+    body.append('files', frameBlob, frameName);
+    frameNames.push(frameName);
+    frameIndices.push(index);
+  }
+
+  body.append('frame_names_json', JSON.stringify(frameNames));
+  body.append('frame_indices_json', JSON.stringify(frameIndices));
+  body.append(
+    'metadata_json',
+    JSON.stringify({
+      rows,
+      columns,
+      auto_anchor: Boolean(autoAnchor),
+      fps,
+      target_width: targetWidth || null,
+      target_height: targetHeight || null,
+      frame_width: targetWidth || frames[0]?.width || null,
+      frame_height: targetHeight || frames[0]?.height || null,
+      is_batch_resized: Boolean(targetWidth && targetHeight),
+    })
+  );
+
+  const response = await fetch('/api/workspace/sheet-packs', {
     method: 'POST',
     headers: getAuthHeaders(),
-    body
+    body,
   });
 
   if (!response.ok) {
     const err = await response.json().catch(() => null);
-    throw new Error(err?.detail || 'Không thể lưu bộ frame vào thư mục.');
+    throw new Error(err?.detail || 'Không thể lưu bộ frame vào Kho Ảnh Sheet.');
   }
 
   return response.json();
@@ -157,5 +214,52 @@ export async function batchResizeSheetFrames({ file, rows, columns, targetWidth,
     throw new Error(err?.detail || 'Không thể ép độ phân giải các frame.');
   }
 
+  return response.json();
+}
+
+/**
+ * Lấy danh sách ảnh đơn đã lưu trong Kho Ảnh Đơn của dự án hiện tại.
+ *
+ * @param {number|string} projectId Mã định danh dự án.
+ * @param {AbortSignal} [signal] Tín hiệu hủy yêu cầu mạng.
+ * @returns {Promise<Array<Object>>} Danh sách ảnh đơn thuộc dự án.
+ */
+export async function fetchWorkspaceSingleSprites(projectId, signal) {
+  const response = await fetch(`/api/workspace/single-sprites?project_id=${projectId}`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => null);
+    throw new Error(err?.detail || 'Không thể tải danh sách ảnh đơn của dự án.');
+  }
+  const payload = await response.json();
+  return payload?.items || [];
+}
+
+/**
+ * Lưu trạng thái ảnh đơn hiện tại vào Kho Ảnh Đơn (`workspace_single_sprites`).
+ *
+ * @param {Object} params Thông tin ảnh cần lưu.
+ * @param {File|Blob} params.file Dữ liệu ảnh PNG hiện tại (giữ nguyên độ phân giải và nền trong suốt).
+ * @param {number|string} params.projectId Mã định danh dự án.
+ * @param {string} params.name Tên hiển thị của ảnh sau chuẩn hóa.
+ * @returns {Promise<Object>} Bản ghi ảnh đơn đã lưu từ máy chủ.
+ */
+export async function saveSingleSpriteToVault({ file, projectId, name }) {
+  const body = new FormData();
+  body.append('file', file);
+  body.append('project_id', String(projectId));
+  body.append('name', name);
+
+  const response = await fetch('/api/workspace/single-sprites', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body,
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => null);
+    throw new Error(err?.detail || 'Không thể lưu ảnh đơn vào hồ sơ.');
+  }
   return response.json();
 }

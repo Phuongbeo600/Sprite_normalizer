@@ -1,420 +1,171 @@
-// ========================================================
-// 1. THƯ VIỆN NỀN TẢNG REACT (Quản lý component & trạng thái)
-// ========================================================
-import React, { useState } from 'react';
-
-// ========================================================
-// 2. THƯ VIỆN BÊN NGOÀI (Third-party packages)
-// ========================================================
-// lucide-react: Biểu tượng cho ảnh mẫu, bảng màu, thước đo, khoanh vùng và tải
-import { FolderOpen, LoaderCircle, Palette, Ruler, Crop, ArrowRight, AlertTriangle, CheckCircle2 } from "lucide-react";
-
-// ========================================================
-// 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Components & Dữ liệu)
-// ========================================================
-// SpriteMeasurementEditor: Bàn đo đa giác và đoạn thẳng thủ công trên ảnh gốc
+// 1. THƯ VIỆN NỀN TẢNG REACT (Tab kết quả, khung ảnh và độ phóng)
+import React, { useEffect, useId, useRef, useState } from 'react';
+// 2. THƯ VIỆN BÊN NGOÀI (Biểu tượng công cụ)
+import { Image, LoaderCircle, Palette, Ruler, Crop, ArrowRight, AlertTriangle, CheckCircle2, Minus, Plus, Maximize2 } from 'lucide-react';
+// 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Giữ nguyên công cụ đo và phân tích màu hiện có)
 import SpriteMeasurementEditor from './SpriteMeasurementEditor';
-// PaletteMetricsSection: Các chỉ số đo màu chi tiết
 import PaletteMetricsSection from './PaletteMetricsSection';
-// ALL_ANATOMY_METRICS: Danh sách 11 thông số đo thủ công hiển thị tại Tab Phân tích
 import { ALL_ANATOMY_METRICS } from '../manualAnatomyConfig';
-// PixelArtIcons: Biểu tượng tinh thể thạch anh ma thuật pixel art
-import { PixelCrystal } from '../../../shared/ui/PixelArtIcons';
+// 4. ĐỊNH DẠNG GIAO DIỆN (Một khung, hai cột cùng chiều cao)
+import '../analysis-workbench.css';
 
-// ========================================================
-// 4. ĐỊNH DẠNG GIAO DIỆN & MÀU SẮC (Stylesheets)
-// ========================================================
-// Kế thừa phong cách Dark Fantasy Atelier từ analysis-atelier.css
-import '../analysis-atelier.css';
+const GROUPS = [
+  { title: 'Tổng thể', keys: ['body_height'] },
+  { title: 'Đầu và thân', keys: ['head_height', 'head_width', 'torso_height', 'torso_width', 'shoulder_width', 'hip_width'] },
+  { title: 'Tay và chân', keys: ['arm_length', 'arm_width', 'leg_length', 'leg_width'] },
+];
+const isMeasured = (entry) => entry?.status === 'measured' || entry?.occluded;
+const format = (value, suffix = '') => value == null ? 'Chưa có' : `${value}${suffix}`;
 
-const REGION_LABELS = { head: 'Đầu', neck: 'Cổ', torso: 'Thân trên' };
-
-/**
- * Hiển thị ảnh tham chiếu, số đo giải phẫu và báo cáo màu sắc theo phong cách Dark Fantasy Atelier.
- * 
- * @param {Object} props Thuộc tính truyền vào component.
- * @param {Object|null} props.reference Tệp ảnh tham chiếu đang chọn.
- * @param {Function} props.onMeasure Hàm gọi phân tích màu sắc Python (colors).
- * @param {string|null} props.localAction Thao tác đo đang thực thi.
- * @param {Object|null} props.metrics Số đo hình học nhân vật (nếu nạp từ preset cũ).
- * @param {Object|null} props.regions Số đo các vùng (nếu nạp từ preset cũ).
- * @param {Object|null} props.pixelReport Báo cáo thông số pixel art.
- * @param {Object|null} props.palette Dữ liệu bảng màu.
- * @param {string} props.colorError Thông báo lỗi phân tích màu.
- * @param {Object|null} props.manualRegions Số đo khoanh vùng thủ công.
- * @param {Function} props.onManualReport Hàm nhận báo cáo đo thủ công.
- * @returns {React.ReactElement} Giao diện tab Đo đạc Sprite Atelier.
- */
-export default function TabReferenceView({
-  reference,
-  onMeasure,
-  localAction,
-  metrics,
-  regions,
-  pixelReport,
-  palette,
-  colorError,
-  onTransferToWorkspace,
-  manualRegions,
-  onManualReport,
-}) {
+/** Bàn phân tích dùng chiều cao chung; phần kết quả dài cuộn trong tab riêng. */
+export default function TabReferenceView({ reference, referenceSize, onPickReference, onMeasure, localAction,
+  metrics, regions, pixelReport, palette, colorError, onTransferToWorkspace, manualRegions, onManualReport }) {
+  const [tab, setTab] = useState('dimensions');
   const [editingMeasurements, setEditingMeasurements] = useState(false);
-  const measurements = Object.entries(regions?.measurements || {});
-  const manualEntries = Object.values(manualRegions?.measurements || {});
-  const manualCount = manualEntries.filter((entry) => entry?.status === 'measured' || entry?.occluded).length;
-  const swatches = palette?.dominant_colors?.slice(0, 12) || [];
+  const [zoom, setZoom] = useState(null);
+  const [natural, setNatural] = useState([0, 0]);
+  const [stageSize, setStageSize] = useState([360, 420]);
+  const stageRef = useRef(null);
+  const tabRefs = useRef({});
+  const id = useId();
   const busy = Boolean(localAction);
+  const manualCount = ALL_ANATOMY_METRICS.filter((metric) => isMeasured(manualRegions?.measurements?.[metric.key])).length;
+  const hasColours = Boolean(palette || pixelReport);
+  const colours = palette || pixelReport?.palette;
+  const swatches = colours?.dominant_colors?.slice(0, 12) || [];
+  const dimensions = referenceSize || manualRegions?.image_size_px || (natural[0] ? natural : null);
+  const fit = dimensions ? Math.min((stageSize[0] - 40) / dimensions[0], (stageSize[1] - 40) / dimensions[1]) : 1;
+  const fitScale = Math.max(.01, fit >= 1 ? Math.floor(fit) : fit);
+  const scale = zoom ?? fitScale;
 
-  /**
-   * Chuyển tệp ảnh và toàn bộ bảng màu đã phân tích sang Bàn vẽ Studio
-   */
+  useEffect(() => {
+    setZoom(null); setNatural([0, 0]); setEditingMeasurements(false); setTab('dimensions');
+  }, [reference?.url]);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => setStageSize([stage.clientWidth || 360, stage.clientHeight || 420]);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure); observer.observe(stage);
+    return () => observer.disconnect();
+  }, [reference?.url, editingMeasurements]);
+
+  const handleTabKey = (event) => {
+    const keys = ['dimensions', 'colours'];
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? keys[0] : event.key === 'End' ? keys[1] : keys[tab === keys[0] ? 1 : 0];
+    setTab(next); tabRefs.current[next]?.focus();
+  };
   const handleSendToWorkspace = () => {
     if (!reference?.file || !onTransferToWorkspace) return;
-    const rawList =
-      pixelReport?.palette?.libresprite_palette ||
-      palette?.libresprite_palette ||
-      pixelReport?.palette?.colors?.map((c) => (typeof c === 'string' ? c : c?.hex)) ||
-      palette?.dominant_colors?.map((c) => (typeof c === 'string' ? c : c?.hex_code)) ||
-      [];
-    const extractedPalette = (Array.isArray(rawList) ? rawList : [])
-      .map((c) => (typeof c === 'string' ? c : c?.hex_code || c?.hex || ''))
-      .filter((c) => typeof c === 'string' && c.startsWith('#'));
-
-    onTransferToWorkspace(reference.file, extractedPalette.length > 0 ? extractedPalette : null);
+    const rawList = pixelReport?.palette?.libresprite_palette || palette?.libresprite_palette ||
+      pixelReport?.palette?.colors?.map((colour) => typeof colour === 'string' ? colour : colour?.hex) ||
+      palette?.dominant_colors?.map((colour) => typeof colour === 'string' ? colour : colour?.hex_code) || [];
+    const extracted = (Array.isArray(rawList) ? rawList : []).map((colour) => typeof colour === 'string' ? colour : colour?.hex_code || colour?.hex || '')
+      .filter((colour) => typeof colour === 'string' && colour.startsWith('#'));
+    onTransferToWorkspace(reference.file, extracted.length ? extracted : null);
   };
+  if (reference && editingMeasurements) return <SpriteMeasurementEditor key={reference.url}
+    reference={reference} report={manualRegions} onReport={onManualReport} onBack={() => setEditingMeasurements(false)} />;
 
-  // Mở trình chỉnh sửa khoanh vùng lát cắt thủ công
-  if (reference && editingMeasurements) {
-    return (
-      <SpriteMeasurementEditor
-        key={reference.url}
-        reference={reference}
-        report={manualRegions}
-        onReport={onManualReport}
-        onBack={() => setEditingMeasurements(false)}
-      />
-    );
-  }
-
-  return (
-    <div className="atelier-reference-layout">
-      {/* ================================================================ */}
-      {/* CỘT TRÁI: VÙNG CANVAS HIỂN THỊ ẢNH THAM CHIẾU & LỚP PHỦ           */}
-      {/* ================================================================ */}
-      <section className="atelier-ref-card" aria-label="Ảnh sprite tham chiếu">
-        <div className="atelier-ref-card-header">
-          <h3>
-            <FolderOpen size={16} color="#c084fc" />
-            <span>{reference?.name || 'Ảnh tham chiếu chưa nạp'}</span>
-          </h3>
-        </div>
-
-        {/* Khung Bàn Vẽ Caro Hiển Thị Ảnh Mẫu */}
-        <div className="atelier-ref-preview-stage">
-          {reference ? (
-            <img
-              src={reference.url}
-              alt={reference.name}
-            />
-          ) : (
-            <div className="atelier-ref-empty-notice" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-              <div className="pixel-empty-icon-wrap" style={{ marginBottom: '12px' }}>
-                <div className="pixel-empty-circle-aura" />
-                <PixelCrystal size={52} className="pixel-art-glow pixel-art-float" />
-              </div>
-              <p style={{ margin: 0, color: 'var(--atl-text-secondary, #a39bc2)', fontSize: '0.84rem' }}>
-                Bấm nút <strong>"Chọn ảnh sprite mẫu"</strong> ở trên để nạp tệp PNG/WebP phục vụ bóc tách giải phẫu.
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* ================================================================ */}
-      {/* CỘT PHẢI: BẢNG CHỈ SỐ GIẢI PHẪU & MÀU SẮC (METRICS INSPECTOR)     */}
-      {/* ================================================================ */}
-      <div className="atelier-metrics-column" aria-busy={busy}>
-        {/* THẺ 1: KÍCH THƯỚC & TỶ LỆ HÌNH HỌC */}
-        <section className="atelier-metric-card">
-          <div className="atelier-metric-header">
-            <h4 className="atelier-metric-title">
-              <Ruler size={16} />
-              <span>Kích thước &amp; Tỷ lệ giải phẫu</span>
-            </h4>
-          </div>
-
-          <button
-            className="atelier-btn-secondary-action"
-            type="button"
-            disabled={!reference || busy}
-            onClick={() => setEditingMeasurements(true)}
-          >
-            <Crop size={14} color="#c084fc" />
-            <span>Đo đoạn thẳng thủ công{manualCount > 0 ? ` (${manualCount}/11)` : ''}</span>
-          </button>
-
-          {manualCount > 0 && (
-            <div style={{ marginTop: '4px' }}>
-              <p style={{ margin: '0 0 6px', fontSize: '0.75rem', color: 'var(--atl-emerald, #10b981)', fontWeight: 600 }}>
-                ✓ Kết quả đo thủ công ({manualCount}/11 thông số — ưu tiên đưa vào Prompt Template):
-              </p>
-              <div className="atelier-readings-grid">
-                {ALL_ANATOMY_METRICS.map((metric) => {
-                  const entry = manualRegions?.measurements?.[metric.key];
-                  if (!entry || (entry.status !== 'measured' && !entry.occluded)) return null;
-                  const isOccluded = Boolean(entry.occluded);
-                  return (
-                    <div className="atelier-reading-box" key={metric.key}>
-                      <span className="atelier-reading-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <span
-                          style={{
-                            width: '8px',
-                            height: '8px',
-                            borderRadius: '9999px',
-                            backgroundColor: `var(${metric.colorVar})`,
-                            flexShrink: 0,
-                          }}
-                        />
-                        {metric.label}
-                      </span>
-                      <span
-                        className="atelier-reading-value"
-                        style={isOccluded ? { color: 'var(--atl-gold)' } : undefined}
-                      >
-                        {isOccluded ? 'Che khuất' : `${entry.value_px} px`}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {metrics ? (
-            <>
-              {/* Lưới 4 chỉ số giải phẫu chính */}
-              <div className="atelier-stats-grid">
-                <div className="atelier-stat-cell">
-                  <span className="atelier-stat-cell-label">Chiều cao nhân vật</span>
-                  <span className="atelier-stat-cell-value">
-                    {metrics.anatomical_height || metrics.visible_height} px
-                  </span>
-                </div>
-                <div className="atelier-stat-cell">
-                  <span className="atelier-stat-cell-label">Tỷ lệ vóc dáng</span>
-                  <span className="atelier-stat-cell-value">
-                    {metrics.heads_tall} đầu
-                  </span>
-                </div>
-                <div className="atelier-stat-cell">
-                  <span className="atelier-stat-cell-label">Khung đầu (W × H)</span>
-                  <span className="atelier-stat-cell-value">
-                    {metrics.head_width ?? metrics.head_w} × {metrics.head_height ?? metrics.head_h} px
-                  </span>
-                </div>
-                <div className="atelier-stat-cell">
-                  <span className="atelier-stat-cell-label">Khung thân (W × H)</span>
-                  <span className="atelier-stat-cell-value">
-                    {metrics.body_width ?? metrics.body_w} × {metrics.body_height ?? metrics.body_h} px
-                  </span>
-                </div>
-              </div>
-
-              {/* Danh sách các lát cắt đo lường */}
-              {measurements.length > 0 && (
-                <div style={{ marginTop: '4px' }}>
-                  <p style={{ margin: '0 0 6px', fontSize: '0.74rem', color: '#a39bc2', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>
-                    Bề rộng các lát cắt trên ảnh gốc:
-                  </p>
-                  <div className="atelier-readings-grid">
-                    {measurements.map(([part, measurement]) => (
-                      <div className="atelier-reading-box" key={part}>
-                        <span className="atelier-reading-label">{REGION_LABELS[part] || part}</span>
-                        <span className="atelier-reading-value">{measurement.width_px} px</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : manualCount === 0 ? (
-            <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>
-              Bấm nút "Đo đoạn thẳng thủ công" để đo 11 thông số tỷ lệ vóc dáng trực tiếp trên ảnh.
-            </p>
-          ) : null}
-        </section>
-
-        {/* THẺ 2: MÀU SẮC & PHONG CÁCH PIXEL ART */}
-        <section className="atelier-metric-card">
-          <div className="atelier-metric-header">
-            <h4 className="atelier-metric-title">
-              <Palette size={16} />
-              <span>Bảng màu &amp; Phong cách Pixel Art</span>
-            </h4>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {onTransferToWorkspace && reference?.file && (
-                <button
-                  className="atelier-btn-secondary-action"
-                  style={{ width: 'auto', padding: '6px 12px', fontSize: '0.78rem', margin: 0 }}
-                  type="button"
-                  title="Chuyển ảnh và toàn bộ bảng màu sang Bàn vẽ Studio để chỉnh sửa"
-                  onClick={handleSendToWorkspace}
-                >
-                  <ArrowRight size={13} />
-                  <span>Mở trong Bàn vẽ Studio</span>
-                </button>
-              )}
-              <button // nút phân tích màu
-                className="atelier-btn-primary-action"
-                style={{ width: 'auto', padding: '6px 14px', fontSize: '0.78rem', margin: 0 }}
-                type="button"
-                disabled={!reference || busy} // Chưa nạp ảnh, nút mờ đi
-                onClick={() => onMeasure('colors')}
-              >
-                {localAction === 'colors' ? (
-                  <>
-                    <LoaderCircle size={14} className="atelier-ws-spinner-icon" />
-                    <span>Đang phân tích màu…</span>
-                  </>
-                ) : (
-                  <>
-                    <Palette size={14} />
-                    <span>Phân tích màu sắc</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {colorError && <p className="atelier-ws-error" role="alert">{colorError}</p>}
-
-          {/* Lưới 4 chỉ số: Hiển thị kết quả đo thật nếu có, hoặc hiển thị khung Blueprint Placeholder đồng bộ */}
-          <div className="atelier-readings-grid">
-            <div className={`atelier-reading-box ${!pixelReport ? (localAction === 'colors' ? 'is-loading' : 'is-placeholder') : ''}`}>
-              <span className="atelier-reading-label">Màu trên lưới</span>
-              <span className="atelier-reading-value">
-                {pixelReport ? `${pixelReport.palette.clean_colors_count || pixelReport.palette.total_colors} màu` : (palette?.total_colors > 0 ? `${palette.total_colors} màu` : '--')}
-              </span>
-              {(pixelReport?.palette?.raw_colors_count || palette?.raw_colors_count) ? (
-                <span style={{ fontSize: '0.66rem', color: '#f59e0b', marginTop: '2px', display: 'block', fontWeight: 500 }}>
-                  ({pixelReport?.palette?.raw_colors_count || palette?.raw_colors_count} màu thô ban đầu)
-                </span>
-              ) : null}
-            </div>
-            <div className={`atelier-reading-box ${!pixelReport ? (localAction === 'colors' ? 'is-loading' : 'is-placeholder') : ''}`}>
-              <span className="atelier-reading-label">Lưới pixel gốc</span>
-              <span className="atelier-reading-value">
-                {pixelReport ? pixelReport.grid.native_size_wh.join(' × ') : '-- × --'}
-              </span>
-            </div>
-            <div className={`atelier-reading-box ${!pixelReport ? (localAction === 'colors' ? 'is-loading' : 'is-placeholder') : ''}`}>
-              <span className="atelier-reading-label">Độ tương phản WCAG</span>
-              <span className="atelier-reading-value">
-                {pixelReport ? `${pixelReport.palette.contrast_ratio_wcag}:1` : (palette?.contrast_ratio ? `${palette.contrast_ratio}:1` : '--:1')}
-              </span>
-            </div>
-            <div className={`atelier-reading-box ${!pixelReport ? (localAction === 'colors' ? 'is-loading' : 'is-placeholder') : ''}`}>
-              <span className="atelier-reading-label">Dải đổ bóng (Ramps)</span>
-              <span className="atelier-reading-value">
-                {pixelReport ? `${pixelReport.shading.n_ramps} dải` : (palette?.shading_steps ? `${palette.shading_steps} dải` : '-- dải')}
-              </span>
-            </div>
-          </div>
-
-          {/* Cảnh báo màu trung gian từ AI (Đối chiếu màu thô vs Lưới thực tế) */}
-          {(pixelReport?.palette?.has_ai_noise_warning || palette?.has_ai_noise_warning) && (
-            <div
-              style={{
-                margin: '10px 0 12px',
-                padding: '8px 12px',
-                borderRadius: '6px',
-                background: 'rgba(245, 158, 11, 0.12)',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '8px',
-                fontSize: '0.74rem',
-                color: '#fef3c7',
-                lineHeight: 1.45,
-              }}
-            >
-              <AlertTriangle size={15} color="#f59e0b" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <div>
-                <strong style={{ color: '#fbbf24', display: 'block', marginBottom: '2px' }}>
-                  Cảnh báo màu trung gian từ AI (AI Anti-Aliasing Detected):
-                </strong>
-                Ảnh quét được <strong>{pixelReport?.palette?.raw_colors_count || palette?.raw_colors_count} màu thô</strong>, trong đó có <strong>{pixelReport?.palette?.ai_intermediate_colors || palette?.ai_intermediate_colors} màu trung gian/mờ viền</strong> do AI sinh ra. Hệ thống đã tự động lọc sạch và chốt lại <strong>{pixelReport?.palette?.clean_colors_count || pixelReport?.palette?.total_colors || palette?.total_colors} màu Pixel Art chuẩn</strong> trên lưới logic.
-              </div>
-            </div>
-          )}
-
-          {(!pixelReport?.palette?.has_ai_noise_warning && !palette?.has_ai_noise_warning && (pixelReport?.palette?.raw_colors_count || palette?.raw_colors_count)) && (
-            <div
-              style={{
-                margin: '10px 0 12px',
-                padding: '6px 10px',
-                borderRadius: '6px',
-                background: 'rgba(16, 185, 129, 0.10)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.72rem',
-                color: '#a7f3d0',
-              }}
-            >
-              <CheckCircle2 size={13} color="#10b981" />
-              <span>Bảng màu chuẩn tinh khiết: Không phát hiện màu mờ hoặc viền nhiễu từ AI.</span>
-            </div>
-          )}
-
-          {/* Dải mẫu màu chủ đạo: Hiển thị danh sách màu thật hoặc khay 8 ô trống Blueprint */}
-          {swatches.length > 0 ? (
-            <div>
-              <p style={{ margin: '0 0 6px', fontSize: '0.74rem', color: '#a39bc2', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>
-                Màu sắc chủ đạo nhận diện:
-              </p>
-              <ul className="atelier-swatches-grid" aria-label="Màu chủ đạo">
-                {swatches.map((swatch) => (
-                  <li className="atelier-swatch-item" key={swatch.hex_code}>
-                    <span className="atelier-swatch-color" style={{ backgroundColor: swatch.hex_code }} />
-                    <span className="atelier-swatch-code">{swatch.hex_code}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <div className="atelier-empty-palette-tray">
-              <div className="atelier-empty-palette-header">
-                <span className="atelier-empty-palette-label">Khay màu chủ đạo</span>
-                <span className="atelier-empty-palette-status">
-                  {localAction === 'colors'
-                    ? 'Đang quét quang học và bóc tách dải màu…'
-                    : 'Bảng màu sẽ hiển thị sau khi phân tích'}
-                </span>
-              </div>
-              <div className="atelier-empty-palette-slots">
-                {[...Array(8)].map((_, idx) => (
-                  <div
-                    key={idx}
-                    className={`atelier-empty-swatch-slot ${localAction === 'colors' ? 'is-loading' : ''}`}
-                    title="Ô màu dự kiến"
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {palette?.total_colors > 0 && (
-            <details className="studio-measure-details">
-              <summary>Xem chi tiết toàn bộ phép đo màu</summary>
-              <div style={{ marginTop: '10px' }}>
-                <PaletteMetricsSection paletteMetrics={palette} />
-              </div>
-            </details>
-          )}
-        </section>
+  return <div className="analysis-workbench">
+    {/* Cột ảnh giữ cùng mép trên/dưới với vùng kết quả, không giãn theo bảng màu. */}
+    <section className="analysis-preview" aria-label="Ảnh sprite tham chiếu">
+      <header className="analysis-pane-header analysis-reference-heading">
+        <h2>Ảnh tham chiếu</h2>
+        <span title={reference?.name}>{reference ? `${reference.name}${dimensions ? ` · ${dimensions[0]} × ${dimensions[1]} px` : ''}` : 'Chưa nạp ảnh mẫu'}</span>
+      </header>
+      <div className={`analysis-preview-stage${reference ? ' has-image' : ''}`} ref={stageRef}>
+        {reference ? <div className="analysis-image-frame"><img src={reference.url} alt={reference.name}
+          onLoad={(event) => setNatural([event.currentTarget.naturalWidth, event.currentTarget.naturalHeight])}
+          style={dimensions ? { width: dimensions[0] * scale, height: dimensions[1] * scale } : undefined} /></div>
+          : <div className="analysis-empty"><Image size={36} /><h3>Chọn ảnh để bắt đầu</h3>
+            <p>Nạp ảnh tham chiếu để đo kích thước và phân tích bảng màu.</p>
+            {onPickReference && <button type="button" className="analysis-tool-button" onClick={onPickReference}>Chọn ảnh mẫu</button>}
+          </div>}
       </div>
-    </div>
-  );
+      <footer className="analysis-pane-footer analysis-zoom">
+        <button type="button" className="analysis-icon-button" aria-label="Thu nhỏ ảnh" disabled={!reference || scale <= .125}
+          onClick={() => setZoom(scale > 1 ? Math.max(1, Math.floor(scale) - 1) : Math.max(.125, scale / 2))}><Minus size={16} /></button>
+        <output aria-label="Độ phóng ảnh">{reference ? `${Number(scale.toFixed(2))}×` : 'Vừa khung'}</output>
+        <button type="button" className="analysis-icon-button" aria-label="Phóng to ảnh" disabled={!reference || scale >= 16}
+          onClick={() => setZoom(Math.min(16, Math.max(1, Math.floor(scale) + 1)))}><Plus size={16} /></button>
+        <button type="button" className="analysis-tool-button" disabled={!reference} onClick={() => setZoom(null)}><Maximize2 size={15} />Vừa khung</button>
+      </footer>
+    </section>
+
+    <section className="analysis-inspector" aria-label="Kết quả phân tích" aria-busy={busy}>
+      <div className="analysis-pane-header analysis-result-tabs" role="tablist" aria-label="Loại kết quả">
+        {[['dimensions', 'Kích thước', Ruler], ['colours', 'Bảng màu', Palette]].map(([value, label, Icon]) =>
+          <button type="button" role="tab" key={value} id={`${id}-${value}-tab`} aria-selected={tab === value}
+            aria-controls={`${id}-${value}`} tabIndex={tab === value ? 0 : -1}
+            ref={(element) => { tabRefs.current[value] = element; }} onKeyDown={handleTabKey} onClick={() => setTab(value)}>
+            <Icon size={16} />{label}
+          </button>)}
+      </div>
+      <div className="analysis-panel-body" role="tabpanel" id={`${id}-${tab}`} aria-labelledby={`${id}-${tab}-tab`} tabIndex={0}>
+        {tab === 'dimensions' ? <>
+          <div className="analysis-panel-toolbar">
+            <span className={`analysis-measure-status${manualCount ? ' has-data' : ''}`}>
+              {manualCount > 0 && <CheckCircle2 size={16} />}{manualCount ? `Đã đo ${manualCount}/11 thông số` : 'Chưa có số đo'}
+            </span>
+            <button type="button" className="analysis-tool-button" disabled={!reference || busy} onClick={() => setEditingMeasurements(true)}><Crop size={15} />Mở công cụ đo</button>
+          </div>
+          {manualCount > 0 ? <table className="analysis-measure-table"><thead><tr><th scope="col">Thông số</th><th scope="col">Giá trị</th></tr></thead>
+            {GROUPS.map((group) => <tbody key={group.title}>
+              <tr className="analysis-measure-group"><th colSpan={2} scope="colgroup">{group.title}</th></tr>
+              {group.keys.map((key) => {
+                const metric = ALL_ANATOMY_METRICS.find((item) => item.key === key);
+                const entry = manualRegions?.measurements?.[key];
+                return <tr key={key}><th scope="row"><i style={{ backgroundColor: `var(${metric.colorVar})` }} />{metric.label}</th>
+                  <td className={entry?.occluded ? 'is-occluded' : ''}>{entry?.occluded ? 'Che khuất' : isMeasured(entry) ? format(entry.value_px, ' px') : 'Chưa đo'}</td></tr>;
+              })}
+            </tbody>)}
+          </table> : <div className="analysis-empty analysis-result-empty"><Ruler size={30} />
+            <h3>{reference ? 'Sẵn sàng đo kích thước' : 'Nạp ảnh để bắt đầu đo'}</h3>
+            <p>{reference ? 'Mở công cụ đo để đánh dấu các đoạn trực tiếp trên ảnh. Kết quả sẽ được liệt kê ở đây.' : 'Các thông số chỉ xuất hiện sau khi bạn đo trên ảnh tham chiếu.'}</p>
+          </div>}
+          {metrics && <details className="analysis-details"><summary>Số đo hình học đã có</summary><dl className="analysis-stat-grid">
+            <div><dt>Chiều cao nhân vật</dt><dd>{format(metrics.anatomical_height ?? metrics.visible_height, ' px')}</dd></div>
+            <div><dt>Tỷ lệ vóc dáng</dt><dd>{format(metrics.heads_tall, ' đầu')}</dd></div>
+            <div><dt>Khung đầu</dt><dd>{format(metrics.head_width ?? metrics.head_w)} × {format(metrics.head_height ?? metrics.head_h)} px</dd></div>
+            <div><dt>Khung thân</dt><dd>{format(metrics.body_width ?? metrics.body_w)} × {format(metrics.body_height ?? metrics.body_h)} px</dd></div>
+          </dl>{Object.entries(regions?.measurements || {}).map(([key, value]) => <p key={key}>{({ head: 'Đầu', neck: 'Cổ', torso: 'Thân trên' })[key] || key}: {value.width_px} px</p>)}</details>}
+        </> : <>
+          <div className="analysis-panel-toolbar"><span>Bảng màu và phong cách pixel art</span>
+            <button type="button" className="analysis-tool-button is-primary" disabled={!reference || busy} onClick={() => onMeasure('colors')}>
+              {busy ? <LoaderCircle size={15} className="atelier-ws-spinner-icon" /> : <Palette size={15} />}{busy ? 'Đang phân tích…' : 'Phân tích màu'}
+            </button>
+          </div>
+          {colorError && <p className="analysis-error" role="alert">{colorError}</p>}
+          {hasColours ? <>
+            <dl className="analysis-stat-grid">
+              <div><dt>Màu trên lưới</dt><dd>{format(pixelReport?.palette?.clean_colors_count ?? colours?.clean_colors_count ?? colours?.total_colors, ' màu')}</dd></div>
+              <div><dt>Kích thước ảnh</dt><dd>{(pixelReport?.grid?.native_size_wh || dimensions)?.join(' × ') || 'Chưa có'}</dd></div>
+              <div><dt>Độ tương phản</dt><dd>{format(pixelReport?.palette?.contrast_ratio_wcag ?? colours?.contrast_ratio, ':1')}</dd></div>
+              <div><dt>Dải đổ bóng</dt><dd>{format(pixelReport?.shading?.n_ramps ?? colours?.shading_steps, ' dải')}</dd></div>
+            </dl>
+            {(pixelReport?.palette?.has_ai_noise_warning || colours?.has_ai_noise_warning) && <details className="analysis-colour-warning">
+              <summary><AlertTriangle size={15} />Phát hiện màu trung gian — xem chi tiết</summary>
+              <p>Ảnh có {pixelReport?.palette?.raw_colors_count ?? colours?.raw_colors_count} màu thô. Kết quả phân tích đã tách màu trên lưới khỏi màu trung gian và viền mờ; hãy kiểm tra bảng màu trước khi dùng.</p>
+            </details>}
+            {swatches.length > 0 && <div className="analysis-swatch-section"><h3>Màu chủ đạo</h3><ul className="analysis-swatch-list">
+              {swatches.map((item, index) => { const hex = typeof item === 'string' ? item : item.hex_code || item.hex;
+                return <li key={`${hex}-${index}`}><span style={{ backgroundColor: hex }} /><code>{hex}</code></li>; })}
+            </ul></div>}
+            {colours?.total_colors > 0 && <details className="analysis-details analysis-colour-details"><summary>Xem chi tiết phân tích màu sắc</summary>
+              <PaletteMetricsSection paletteMetrics={colours} />
+            </details>}
+          </> : <div className="analysis-empty analysis-result-empty"><Palette size={30} /><h3>{busy ? 'Đang phân tích bảng màu' : reference ? 'Sẵn sàng phân tích màu' : 'Chưa có ảnh để phân tích'}</h3>
+            <p>{reference ? 'Bấm Phân tích màu để xem màu chủ đạo và các chỉ số đo được.' : 'Nạp ảnh tham chiếu trước. Bảng màu sẽ hiển thị sau khi phân tích.'}</p>
+          </div>}
+        </>}
+      </div>
+      <footer className="analysis-pane-footer analysis-result-footer"><span>{tab === 'dimensions' ? 'Số đo được dùng khi tạo và chuẩn hoá ảnh.' : 'Màu được phân tích từ ảnh tham chiếu hiện tại.'}</span>
+        {tab === 'colours' && reference && onTransferToWorkspace && <button type="button" className="analysis-tool-button" disabled={busy} onClick={handleSendToWorkspace}><ArrowRight size={14} />Mở Workspace</button>}
+      </footer>
+    </section>
+  </div>;
 }

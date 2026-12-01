@@ -2,14 +2,15 @@
 
 ## 1. Lỗi Nút Không Bấm Được & Khóa Chức Năng
 
-### Tại sao nút "Bắt Đầu Rèn Đúc Ảnh Sprite" không bấm được hoặc hiện "Đã Khóa"?
+### Tại sao nút "Bắt Đầu Rèn Đúc Ảnh Sprite" không bấm được?
 
-**Câu hỏi tương tự:** Nút tạo ảnh bị mờ không click được? Tạo ảnh AI báo "Tính năng AI đang tắt" thì làm sao?
+**Câu hỏi tương tự:** Nút tạo ảnh bị mờ không click được? Không bấm tạo ảnh AI được thì làm sao?
 
-Nút **Bắt Đầu Rèn Đúc Ảnh Sprite** trong tab **Tạo ảnh AI** sẽ bị vô hiệu hóa trong 3 trường hợp:
-1. **Tính năng AI của dự án đang bị tắt:** Bạn sẽ thấy thanh cảnh báo màu đỏ *"Chế độ an toàn đang bật"* và chữ **Đã Khóa (Tính Năng AI Đang Tắt)**. Hãy bấm nút **Vào Cài Đặt Dự Án để mở khóa** (hoặc mở tab **Cài đặt dự án**) rồi gạt công tắc AI sang **Bật**.
-2. **Ô mô tả (Prompt) đang trống:** Bạn cần nhập ít nhất một mô tả nhân vật vào ô **Mô tả nhân vật / Sprite cần tạo (Prompt)** thì nút mới sáng lên.
-3. **Đang trong quá trình sinh ảnh:** Hãy chờ lượt tạo ảnh hiện tại hoàn tất.
+Nút **Bắt Đầu Rèn Đúc Ảnh Sprite** trong tab **Tạo ảnh AI** sẽ bị vô hiệu hóa trong 2 trường hợp:
+1. **Ô mô tả (Prompt) đang trống:** Bạn cần nhập ít nhất một mô tả nhân vật vào ô **Mô tả nhân vật / Sprite cần tạo (Prompt)** thì nút mới sáng lên.
+2. **Đang trong quá trình sinh ảnh:** Hãy chờ lượt tạo ảnh hiện tại hoàn tất.
+
+Nếu tạo ảnh báo thiếu key hoặc model, vào **Cài đặt dự án** và kiểm tra nguồn đang dùng. Chọn **Mặc định hệ thống** thì quản trị viên cần cấu hình đủ provider/key/model trong `.env`. Chọn **Google Gemini/OpenAI** thì nhập key và model riêng của bên đó rồi bấm **Lưu cấu hình**. Backend kiểm tra trước khi lưu; nếu thất bại sẽ hiện hộp thoại và giữ cấu hình cũ. Hệ thống không tự chuyển sang nguồn khác khi key trống hoặc bị lỗi.
 
 ### Tại sao nút "Dịch", "Nâng cao Prompt" hoặc "Cắt frame hoạt họa" bị mờ?
 

@@ -25,16 +25,16 @@ export default function AiModeSettings() {
               <Icon size={21} aria-hidden="true" />
               <span>
                 <strong>{option.title} <small>{option.label}</small></strong>
-                <span className="ai-mode-description">{option.description}</span>
               </span>
             </label>
           );
         })}
       </fieldset>
-      <p className="ai-mode-feedback" role="status">
-        {loading ? 'Đang đọc cấu hình...' : saving ? 'Đang lưu chế độ...' : mode ? 'Lựa chọn đã lưu theo tài khoản. Áp dụng từ yêu cầu AI tiếp theo.' : ''}
-      </p>
-      {mode === 'online' && <p>Dịch Online qua Groq đã sẵn sàng, không cần nhập khóa. Gợi ý prompt và chatbot Online sẽ được tích hợp sau.</p>}
+      {(loading || saving) && (
+        <p className="ai-mode-feedback" role="status">
+          {loading ? 'Đang đọc cấu hình...' : 'Đang lưu chế độ...'}
+        </p>
+      )}
       {error && <div role="alert" className="ai-mode-error"><span>{error}</span><button type="button" onClick={reload} disabled={loading || saving}>Tải lại cấu hình</button></div>}
     </section>
   );

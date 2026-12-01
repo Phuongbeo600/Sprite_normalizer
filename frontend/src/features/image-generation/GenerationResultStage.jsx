@@ -151,6 +151,7 @@ export default function GenerationResultStage({ image, expanded, onExpandedChang
             type="button"
             role="tab"
             aria-selected={resolvedView === 'original'}
+            disabled={image?.has_raw === false}
             className={`atelier-gen-switcher-btn${resolvedView === 'original' ? ' active' : ''}`}
             onClick={() => setActiveView('original')}
             title="3. Ảnh gốc từ API"
