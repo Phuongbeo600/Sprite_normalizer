@@ -7,45 +7,40 @@ import { useState } from 'react';
 
 // 4. ĐỊNH DẠNG GIAO DIỆN / CẤU HÌNH (Không sử dụng)
 
-/** Sở hữu tài khoản và việc ghi localStorage; App tiếp tục điều phối điều hướng. */
-export function useAuthSession() {
-  // Trạng thái tài khoản người dùng hiện đang đăng nhập (lưu trong localStorage)
-  // Mặc định khi chạy dự án: tự động đăng nhập vào tài khoản kiểm thử origin@gmail.com (id: 2)
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('sprite_current_user');
-      if (saved) return JSON.parse(saved);
-      if (import.meta.env?.PROD) return null;
+/** Kiểm tra dữ liệu phiên đã lưu trước khi vào màn hình dự án. */
+function readStoredUser() {
+  try {
+    const user = JSON.parse(localStorage.getItem('sprite_current_user') || 'null');
+    if (!user?.id || typeof user.access_token !== 'string') return null;
 
-      // Nếu trước đó người dùng chủ động bấm Đăng xuất thì giữ ở màn hình đăng nhập
-      const isLoggedOut = localStorage.getItem('sprite_logged_out');
-      if (isLoggedOut === 'true') return null;
+    const parts = user.access_token.split('.');
+    if (parts.length !== 3 || parts.some((part) => !part)) return null;
 
-      // Mặc định tự động đăng nhập vào tài khoản origin@gmail.com để phục vụ kiểm thử
-      return {
-        id: 2,
-        username: 'origin@gmail.com',
-        role: 'user',
-        first_name: 'Origin',
-        last_name: 'Tester',
-        full_name: 'Origin (Tài khoản mẫu kiểm thử)',
-        avatar_url: ''
-      };
-    } catch {
+    // Chỉ đọc thời hạn ở phía giao diện. Backend vẫn xác thực chữ ký JWT.
+    const claims = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (String(claims.sub) !== String(user.id) || !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000) {
       return null;
     }
-  });
+    return user;
+  } catch {
+    return null;
+  }
+}
+
+/** Sở hữu tài khoản và việc ghi localStorage; App tiếp tục điều phối điều hướng. */
+export function useAuthSession() {
+  const [currentUser, setCurrentUser] = useState(readStoredUser);
 
   const updateProfile = (updatedUser) => {
-    setCurrentUser(updatedUser);
+    const user = { ...currentUser, ...updatedUser };
+    setCurrentUser(user);
     try {
-      localStorage.setItem('sprite_current_user', JSON.stringify(updatedUser));
+      localStorage.setItem('sprite_current_user', JSON.stringify(user));
     } catch {}
   };
 
   const loginUser = (user) => {
     try {
-      localStorage.removeItem('sprite_logged_out');
       localStorage.setItem('sprite_current_user', JSON.stringify(user));
     } catch {}
     setCurrentUser(user);
@@ -53,7 +48,6 @@ export function useAuthSession() {
 
   const logoutUser = () => {
     try {
-      localStorage.setItem('sprite_logged_out', 'true');
       localStorage.removeItem('sprite_current_user');
     } catch {}
 

@@ -211,6 +211,8 @@ export default function Workspace({
   const cellHeight = manualCuts
     ? Math.max(...manualCuts.y.slice(1).map((value, index) => value - manualCuts.y[index]))
     : dimensions ? Math.floor(dimensions.height / numRows) : 0;
+  const sourceCellWidth = sheet?.sourceFrameSize?.width || cellWidth;
+  const sourceCellHeight = sheet?.sourceFrameSize?.height || cellHeight;
   const remainderX = dimensions ? dimensions.width % numCols : 0;
   const remainderY = dimensions ? dimensions.height % numRows : 0;
   const marginX = Math.floor(remainderX / 2);
@@ -445,6 +447,10 @@ export default function Workspace({
         rows: incomingSheetData.rows || 3,
         columns: incomingSheetData.columns || 5,
         cuts: restoredCuts,
+        sourceFrameSize: {
+          width: incomingSheetData.frames[0].width,
+          height: incomingSheetData.frames[0].height,
+        },
         frames: incomingSheetData.frames,
       });
       setFrameIndex(incomingSheetData.initialFrameIndex ?? null); // Mặc định hiển thị toàn bộ Sheet hoặc frame chỉ định ở đáy
@@ -519,8 +525,8 @@ export default function Workspace({
   function changeBatchResizeTarget(axis, value) {
     const num = Math.max(1, Number(value) || 1);
     const next = { ...batchResizeTarget, [axis]: num };
-    const curW = cellWidth || 64;
-    const curH = cellHeight || 64;
+    const curW = sourceCellWidth || 64;
+    const curH = sourceCellHeight || 64;
     if (batchKeepRatio && curW > 0 && curH > 0 && Number(value) > 0) {
       const other = axis === 'width' ? 'height' : 'width';
       const ratio = axis === 'width' ? (curH / curW) : (curW / curH);
@@ -1062,10 +1068,8 @@ export default function Workspace({
                 autoAnchor={autoAnchor}
                 setAutoAnchor={setAutoAnchor}
                 gridCount={gridCount}
-                cellWidth={cellWidth}
-                cellHeight={cellHeight}
-                remainderX={remainderX}
-                remainderY={remainderY}
+                cellWidth={sourceCellWidth}
+                cellHeight={sourceCellHeight}
                 dimensions={dimensions}
                 busy={busy}
                 executeSliceSheet={executeSliceSheet}
@@ -1152,8 +1156,8 @@ export default function Workspace({
                 sheet={sheet}
                 fps={fps}
                 batchResizedSize={batchResizedSize}
-                cellWidth={cellWidth}
-                cellHeight={cellHeight}
+                cellWidth={sourceCellWidth}
+                cellHeight={sourceCellHeight}
                 savePackStatus={savePackStatus}
                 savingPack={savingPack}
                 handleConfirmSavePack={handleConfirmSavePack}

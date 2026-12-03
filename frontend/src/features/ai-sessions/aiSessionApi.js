@@ -36,6 +36,7 @@ async function request(projectId, suffix = '', { method = 'GET', body, signal } 
 
 export const listAiSessions = (projectId, signal) => request(projectId, '', { signal });
 export const readAiSession = (projectId, id, signal) => request(projectId, `/${id}`, { signal });
+export const deleteAiSession = (projectId, id, signal) => request(projectId, `/${id}`, { method: 'DELETE', signal });
 export const saveAiSession = (projectId, body, id, signal) =>
   request(projectId, id ? `/${id}` : '', { method: id ? 'PUT' : 'POST', body, signal });
 

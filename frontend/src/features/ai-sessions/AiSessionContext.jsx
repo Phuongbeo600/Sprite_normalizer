@@ -2,7 +2,7 @@
 import React, { createContext, useContext, useRef, useState, useEffect } from 'react';
 // 2. THƯ VIỆN BÊN NGOÀI (Không sử dụng)
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Không gọi API tạo ảnh khi mở bản lưu)
-import { listAiSessions } from './aiSessionApi.js';
+import { listAiSessions, deleteAiSession } from './aiSessionApi.js';
 import { buildSessionSnapshot, hydrateSession } from './sessionData.js';
 // 4. ĐỊNH DẠNG GIAO DIỆN (Không sử dụng)
 
@@ -19,6 +19,10 @@ export function AiSessionProvider({ projectId, onSelectTab, children }) {
   const [sessionsError, setSessionsError] = useState('');
   const [restoreError, setRestoreError] = useState('');
   const [opening, setOpening] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [savingSession, setSavingSession] = useState(false);
+  const mutation = useRef(null);
+  const [analysisDraft, setAnalysisDraft] = useState({ image: null, data: {}, loading: false, error: '' });
   const pending = useRef(null);
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -46,6 +50,7 @@ export function AiSessionProvider({ projectId, onSelectTab, children }) {
   const reloadSessions = () => setRefreshVersion((value) => value + 1);
 
   const openSession = async (session) => {
+    if (mutation.current) return false;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -55,11 +60,14 @@ export function AiSessionProvider({ projectId, onSelectTab, children }) {
       const restored = await hydrateSession(session, projectId, controller.signal);
       if (controller.signal.aborted) return false;
       setRestoreRequest({ ...restored, token: Symbol('restore') });
+      const restoredAnalysis = { image: restored.analysisImage || null, data: session.analysis_snapshot ?? session.analysis_data ?? {}, loading: false, error: '' };
+      setAnalysisDraft(restoredAnalysis);
       setSavedSession({ id: session.id, name: session.name });
       setSavedSnapshot(buildSessionSnapshot({
         prompt: restored.session?.prompt || '',
         referenceImage: restored.referenceImage || null,
         generatedGallery: restored.gallery || [],
+        analysisDraft: restoredAnalysis,
       }));
       onSelectTab('image_gen');
       return true;
@@ -73,9 +81,38 @@ export function AiSessionProvider({ projectId, onSelectTab, children }) {
     setSavedSnapshot(snapshot);
     setRefreshVersion((value) => value + 1);
   };
+  const removeSession = async (id) => {
+    if (opening || mutation.current) return false;
+    mutation.current = 'delete';
+    setDeleting(true);
+    try {
+      const result = await deleteAiSession(projectId, id);
+      if (Number(result.id) !== Number(id) || Number(result.project_id) !== Number(projectId)) throw new Error('Phản hồi xoá phiên không hợp lệ.');
+      setSessions((items) => items.filter((item) => Number(item.id) !== Number(id)));
+      if (Number(savedSession?.id) === Number(id)) {
+        setSavedSession(null);
+        setSavedSnapshot('');
+        setRestoreRequest(null);
+      }
+      reloadSessions();
+      return true;
+    } finally { mutation.current = null; setDeleting(false); }
+  };
+  // Một khoá dùng chung để phản hồi lưu chậm không khôi phục ID của phiên vừa xoá.
+  const beginSave = () => {
+    if (opening || mutation.current) return false;
+    mutation.current = 'save';
+    setSavingSession(true);
+    return true;
+  };
+  const endSave = () => {
+    if (mutation.current === 'save') { mutation.current = null; setSavingSession(false); }
+  };
   return <AiSessionContext.Provider value={{
     projectId, restoreRequest, savedSession, savedSnapshot, saved,
     sessions, sessionsLoading, sessionsError, reloadSessions,
     refreshVersion, openSession, opening, restoreError,
+    analysisDraft, setAnalysisDraft, removeSession, deleting,
+    savingSession, beginSave, endSave,
   }}>{children}</AiSessionContext.Provider>;
 }

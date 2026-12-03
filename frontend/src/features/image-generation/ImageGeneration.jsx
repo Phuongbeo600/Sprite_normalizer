@@ -33,6 +33,7 @@ import AiModeNotice from '../ai-settings/AiModeNotice';
 import './image-gen-atelier.css';
 import { useAiSession } from '../ai-sessions/AiSessionContext.jsx';
 import AiSessionSaveBar from '../ai-sessions/AiSessionSaveBar.jsx';
+import TaskFeedback from '../../shared/task-feedback/TaskFeedback';
 
 
 /**
@@ -267,6 +268,8 @@ export default function ImageGeneration({
         onOpenAssets={onSelectTab ? () => onSelectTab('saved_presets') : null}
         onClear={() => { setGeneratedGallery([]); setResultExpanded(false); }}
       >
+      <TaskFeedback active={generating} title="Đang rèn ảnh Sprite…"
+        description="AI đang tạo ảnh từ mô tả của bạn">
       <div className="atelier-gen-workspace-grid">
         {/* CỘT TRÁI: Ô NHẬP PROMPT & THẺ PHONG CÁCH */}
         <div className="atelier-gen-card">
@@ -395,6 +398,7 @@ export default function ImageGeneration({
         </div>
       </div>
 
+      </TaskFeedback>
       </GenerationResultStage>
       {generatedGallery.length > 1 && <div className="ai-session-result-picker" aria-label="Chọn ảnh kết quả">
         {generatedGallery.map((image, index) => <button type="button" key={image.id}

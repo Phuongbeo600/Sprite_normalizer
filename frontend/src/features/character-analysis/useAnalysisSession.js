@@ -15,6 +15,8 @@ export function useAnalysisSession({ restoreRequest = null } = {}) {
   // ========================================================
   const [reference, setReference] = useState(null);
   const [referenceSize, setReferenceSize] = useState(null);
+  const [restoredColorCount, setRestoredColorCount] = useState(null);
+  const [referenceSizeError, setReferenceSizeError] = useState('');
   const referenceVersion = useRef(0);
 
   // Trạng thái dữ liệu đo đạc giải phẫu hình học
@@ -33,10 +35,12 @@ export function useAnalysisSession({ restoreRequest = null } = {}) {
   useEffect(() => {
     if (!restoreRequest) return;
     referenceVersion.current += 1;
-    const analysis = restoreRequest.session.analysis_data || {};
-    const file = restoreRequest.referenceFile;
+    const analysis = restoreRequest.session.analysis_snapshot ?? restoreRequest.session.analysis_data ?? {};
+    const file = 'analysisFile' in restoreRequest ? restoreRequest.analysisFile : restoreRequest.referenceFile;
     setReference(file ? { file, name: file.name, url: URL.createObjectURL(file) } : null);
     setReferenceSize(analysis.native_size_wh || null);
+    setRestoredColorCount(analysis.color_count ?? null);
+    setReferenceSizeError('');
     setMetrics(analysis.metrics || null);
     setProfileData({ palette_metrics: null, pixel_art_report: null, region_measurements: null,
       manual_region_measurements: null, ...(analysis.profile_data || {}) });
@@ -46,20 +50,23 @@ export function useAnalysisSession({ restoreRequest = null } = {}) {
   // Dọn dẹp bộ nhớ URL tạm và tự động đọc kích thước pixel gốc (W × H) của ảnh mẫu
   useEffect(() => {
     if (!reference?.url) {
-      setReferenceSize(null);
       return undefined;
     }
     let cancelled = false;
+    const version = referenceVersion.current;
     let preview = null;
     if (typeof Image !== 'undefined') {
       preview = new Image();
       preview.onload = () => {
-        if (!cancelled && preview.naturalWidth > 0 && preview.naturalHeight > 0) {
+        if (!cancelled && version === referenceVersion.current && preview.naturalWidth > 0 && preview.naturalHeight > 0) {
           setReferenceSize([preview.naturalWidth, preview.naturalHeight]);
         }
       };
       preview.onerror = () => {
-        if (!cancelled) setReferenceSize(null);
+        if (!cancelled && version === referenceVersion.current) {
+          setReferenceSize(null);
+          setReferenceSizeError('Không đọc được kích thước ảnh Phân tích. Vui lòng chọn lại ảnh hợp lệ.');
+        }
       };
       preview.src = reference.url;
     }
@@ -82,6 +89,9 @@ export function useAnalysisSession({ restoreRequest = null } = {}) {
     const file = event.target.files[0];
     if (file) {
       referenceVersion.current += 1;
+      setRestoredColorCount(null);
+      setReferenceSize(null);
+      setReferenceSizeError('');
       setReference({
         file,
         name: file.name,
@@ -126,6 +136,8 @@ export function useAnalysisSession({ restoreRequest = null } = {}) {
 
   return {
     reference,
+    restoredColorCount,
+    referenceSizeError,
     referenceSize,
     metrics,
     colorError,

@@ -113,12 +113,19 @@ class SpriteService:
         y_cuts: list[int] | None = None,
     ) -> bytes:
         """Đóng gói các PNG theo đúng thứ tự hiển thị (Hỗ trợ ép kích thước Nearest Neighbor và gọt lề trống)."""
+        use_godot_names = (rows, columns) == (3, 5)
+        directions = ("down", "side", "up")
         with io.BytesIO() as buffer:
             with ZipFile(buffer, "w") as archive:
-                for name, (w, h), png in cls.sheet_frames(
+                frames = cls.sheet_frames(
                     image, rows, columns, auto_anchor=auto_anchor,
                     trim_outer_padding=trim_outer_padding, x_cuts=x_cuts, y_cuts=y_cuts,
-                ):
+                )
+                for index, (name, (w, h), png) in enumerate(frames):
+                    if use_godot_names:
+                        row, column = divmod(index, columns)
+                        direction = directions[row]
+                        name = f"idle_{direction}.png" if column == 0 else f"walk_{direction}_{column - 1}.png"
                     if target_width and target_height and (target_width != w or target_height != h):
                         with Image.open(io.BytesIO(png)) as frame_img:
                             resized = resize_sprite(frame_img, width=target_width, height=target_height)

@@ -56,15 +56,9 @@ import ProjectTransition from '../features/projects/ProjectTransition';
 export default function App() {
   const { currentUser, updateProfile, loginUser, logoutUser } = useAuthSession();
 
-  const [activeTab, setActiveTab] = useState(() => {
-    try {
-      const saved = localStorage.getItem('sprite_current_user');
-      const u = saved ? JSON.parse(saved) : null;
-      return u?.role === 'admin' ? 'admin_users' : 'projects';
-    } catch {
-      return 'projects';
-    }
-  });
+  const [activeTab, setActiveTab] = useState(
+    () => currentUser?.role === 'admin' ? 'admin_users' : 'projects'
+  );
   const [currentProject, setCurrentProject] = useState(null);
 
   // Dữ liệu prompt và ảnh tham chiếu chuyển từ Studio sang Tạo ảnh AI

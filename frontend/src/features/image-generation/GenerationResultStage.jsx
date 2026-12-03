@@ -176,7 +176,12 @@ export default function GenerationResultStage({ image, expanded, onExpandedChang
         <button type="button" className="atelier-gen-btn-sub" onClick={() => onSendToWorkspace(image)}>
           <Scissors size={15} /> Mở Workspace
         </button>
-        <button type="button" className="atelier-gen-btn-sub" onClick={() => onSendToGodot(image)}>
+        <button
+          type="button"
+          className="atelier-gen-btn-sub"
+          disabled={image.post_processing?.failed_step === 'slice'}
+          onClick={() => onSendToGodot(image)}
+        >
           <Gamepad2 size={15} /> Thử Godot
         </button>
         {image.saved_to_project && onOpenAssets && (

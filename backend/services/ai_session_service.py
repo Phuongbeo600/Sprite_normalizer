@@ -177,6 +177,28 @@ class AiSessionService:
                 "Một hoặc nhiều ảnh kết quả không thuộc dự án này hoặc không còn tồn tại trong kho."
             )
 
+    def _analysis_fields(self, db: Session, project_id: int, payload: AiSessionUpsertRequest, session_id: Optional[int] = None) -> Dict[str, Any]:
+        """Chỉ ghi dữ liệu Phân tích khi client gửi trường mới; giữ bản lưu khi client cũ cập nhật."""
+        fields = payload.model_fields_set
+        if not {"analysis_image", "analysis_snapshot"}.intersection(fields):
+            return {}
+        previous = self.get_session(db, project_id, session_id) if session_id is not None else {}
+        sprite_id = previous.get("analysis_sprite_id")
+        if "analysis_image" in fields:
+            sprite_id = self._resolve_reference_sprite_in_tx(db, project_id, payload.name + " - Phân tích", payload.analysis_image)
+        snapshot = payload.analysis_snapshot if "analysis_snapshot" in fields else previous.get("analysis_snapshot")
+        return {"analysis_sprite_id": sprite_id, "analysis_snapshot": snapshot if snapshot is not None else {}}
+
+    def delete_session(self, db: Session, project_id: int, session_id: int) -> None:
+        """Xoá phiên thuộc dự án cùng liên kết, tuyệt đối giữ nguyên mọi ảnh trong kho."""
+        try:
+            if not self.repository.delete_session_in_project_in_tx(db, project_id, session_id):
+                raise AiSessionNotFoundError("Không tìm thấy phiên AI trong dự án này.")
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
     def create_session(
         self,
         db: Session,
@@ -200,6 +222,7 @@ class AiSessionService:
                 reference_sprite_id=reference_sprite_id,
                 analysis_data=payload.analysis_data,
                 prompt=payload.prompt,
+                **self._analysis_fields(db, project_id, payload),
             )
             self.repository.replace_session_sprites_in_tx(db, session_id, payload.output_sprite_ids)
             db.commit()
@@ -239,6 +262,8 @@ class AiSessionService:
                 reference_sprite_id=reference_sprite_id,
                 analysis_data=payload.analysis_data,
                 prompt=payload.prompt,
+                update_analysis=bool({"analysis_image", "analysis_snapshot"}.intersection(payload.model_fields_set)),
+                **self._analysis_fields(db, project_id, payload, session_id),
             )
             if not updated:
                 raise AiSessionNotFoundError("Không tìm thấy phiên AI cần cập nhật trong dự án này.")

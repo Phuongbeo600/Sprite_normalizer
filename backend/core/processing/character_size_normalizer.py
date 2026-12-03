@@ -48,6 +48,7 @@ class CharacterSizeTarget:
     height_px: float
     head_width_px: Optional[float] = None
     bottom_margin_px: int = 0
+    height_is_manual: bool = False
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ class _FrameMeasurement:
 
 @dataclass(frozen=True)
 class SequenceScalePlan:
-    """Kế hoạch co giãn dùng chung cho toàn bộ các frame trong cùng một bộ animation."""
+    """Kế hoạch co giãn chung và tỷ lệ trục Y riêng khi biết bố cục theo hướng."""
 
     scale_x: float
     scale_y: float
@@ -70,6 +71,7 @@ class SequenceScalePlan:
     measured_head_width_px: Optional[float]
     overflow_factor: float
     used_front_frames: bool
+    direction_scales_y: Tuple[float, ...] = ()
 
 
 def _parse_positive_float(value: Any) -> Optional[float]:
@@ -201,6 +203,7 @@ def extract_reference_size_target(
         height_px, head_width_px = _extract_from_manual_report(
             manual_region_measurements, target_w, target_h
         )
+    height_is_manual = height_px is not None
 
     # Bước 2: Lấy lề chân và bổ sung thông số còn thiếu từ số đo tự động `metrics` ở Tab Phân tích
     if isinstance(reference_metrics, Mapping):
@@ -240,6 +243,7 @@ def extract_reference_size_target(
         height_px=clamped_h,
         head_width_px=clamped_head_w,
         bottom_margin_px=safe_margin,
+        height_is_manual=height_is_manual,
     )
 
 
@@ -262,20 +266,49 @@ def _measure_frame(frame: Image.Image) -> Optional[_FrameMeasurement]:
     )
 
 
+def _compute_direction_scales_y(
+    measurements: Sequence[Optional[_FrameMeasurement]],
+    columns: int,
+    target_height: float,
+    default_scale: float,
+) -> Tuple[float, ...]:
+    """Tính tỷ lệ chiều cao cho mỗi hàng, ưu tiên dáng đứng ở cột đầu.
+
+    @param measurements Số đo các frame theo thứ tự hàng trước, cột sau.
+    @param columns Số frame trên mỗi hàng tương ứng với một hướng nhìn.
+    @param target_height Chiều cao nhân vật do người dùng đo, theo canvas đích.
+    @param default_scale Tỷ lệ dự phòng khi cả hàng rỗng.
+    @returns Các tỷ lệ trục Y theo thứ tự hàng.
+    """
+    scales = []
+    for start in range(0, len(measurements), columns):
+        idle = measurements[start]
+        if idle is not None:
+            scales.append(target_height / idle.height)
+            continue
+        # Nếu thiếu dáng đứng, lấy trung vị các frame còn lại trong cùng hướng.
+        heights = [item.height for item in measurements[start:start + columns] if item is not None]
+        scales.append(target_height / median(heights) if heights else default_scale)
+    return tuple(scales)
+
+
 def compute_sequence_scale_plan(
     measurements: Sequence[Optional[_FrameMeasurement]],
     target: CharacterSizeTarget,
     target_canvas_wh: Tuple[int, int],
     front_indices: Optional[Sequence[int]] = None,
+    direction_columns: Optional[int] = None,
 ) -> Optional[SequenceScalePlan]:
     """
     Tính một cặp hệ số co giãn độc lập (scale_x, scale_y) dùng chung cho toàn bộ bộ animation.
-    Trục Y tính theo trung vị chiều cao toàn thân; trục X ưu tiên trung vị chiều rộng đầu ở các frame chính diện.
+    Khi biết bố cục, trục Y dùng dáng đứng từng hướng làm mốc.
+    Khi thiếu bố cục, dùng trung vị chiều cao toàn bộ dãy frame làm mốc trục Y.
 
     @param {Sequence[Optional[_FrameMeasurement]]} measurements Danh sách kết quả đo từng frame.
     @param {CharacterSizeTarget} target Thông số mục tiêu của nhân vật gốc.
     @param {Tuple[int, int]} target_canvas_wh Kích thước canvas đích (width, height).
     @param {Optional[Sequence[int]]} front_indices Chỉ số các frame chính diện (vd hàng 0 của sheet 3x5).
+    @param direction_columns Số cột của lưới có dáng đứng ở cột đầu mỗi hàng.
     @returns {Optional[SequenceScalePlan]} Kế hoạch co giãn chung hoặc None nếu toàn bộ frame rỗng.
     """
     valid = [item for item in measurements if item is not None]
@@ -303,8 +336,16 @@ def compute_sequence_scale_plan(
     # Bước 1: Tính hệ số co giãn trục Y theo chiều cao toàn thân (giữ 1.0 nếu sai lệch < 0.5 px)
     scale_y = 1.0 if abs(measured_h - target.height_px) < 0.5 else (target.height_px / measured_h)
 
+    direction_scales_y = ()
+    if direction_columns is not None and direction_columns > 0:
+        direction_scales_y = _compute_direction_scales_y(
+            measurements, direction_columns, target.height_px, scale_y,
+        )
+
     # Bước 2: Tính hệ số co giãn trục X theo chiều rộng vùng đầu, fallback về scale_y nếu thiếu số đo đầu
-    if target.head_width_px is not None and measured_head_w is not None and measured_head_w > 0.0:
+    if direction_scales_y and target.height_is_manual:
+        scale_x = 1.0
+    elif target.head_width_px is not None and measured_head_w is not None and measured_head_w > 0.0:
         raw_scale_x = (
             1.0
             if abs(measured_head_w - target.head_width_px) < 0.5
@@ -319,11 +360,13 @@ def compute_sequence_scale_plan(
 
     # Bước 3: Kiểm soát tràn khung canvas chung cho toàn bộ chuỗi animation để không cắt mất chi tiết
     max_projected_w = max(max(1, int(round(item.width * scale_x))) for item in valid)
-    max_projected_h = max(max(1, int(round(item.height * scale_y))) for item in valid)
-    overflow_factor = min(1.0, target_w / max_projected_w, target_h / max_projected_h)
-    if overflow_factor < 1.0:
-        scale_x *= overflow_factor
+    overflow_factor = min(1.0, target_w / max_projected_w)
+    if not direction_scales_y:
+        max_projected_h = max(max(1, int(round(item.height * scale_y))) for item in valid)
+        overflow_factor = min(overflow_factor, target_h / max_projected_h)
         scale_y *= overflow_factor
+    # Với lưới có dáng đứng, giới hạn chiều rộng độc lập để giữ chiều cao đã đặt.
+    scale_x *= overflow_factor
 
     return SequenceScalePlan(
         scale_x=scale_x,
@@ -332,6 +375,27 @@ def compute_sequence_scale_plan(
         measured_head_width_px=measured_head_w,
         overflow_factor=overflow_factor,
         used_front_frames=used_front_frames,
+        direction_scales_y=direction_scales_y,
+    )
+
+
+def _resize_with_vertical_edges(frame: Image.Image, width: int, height: int) -> Image.Image:
+    """Lấy mẫu Nearest Neighbor, giữ hàng trên cùng và dưới cùng khi thu chiều cao.
+
+    @param frame Phần nhân vật đã cắt sát hộp bao.
+    @param width Chiều rộng cần dán vào canvas.
+    @param height Chiều cao cần dán vào canvas.
+    @returns Ảnh RGBA sau khi đổi kích thước.
+    """
+    if height >= frame.height or height == 1:
+        return resize_sprite(frame, width, height)
+
+    # Ánh xạ tâm hàng đầu và cuối của ảnh đích về đúng tâm hai hàng biên của ảnh nguồn.
+    step_y = (frame.height - 1) / (height - 1)
+    return frame.transform(
+        (width, height), Image.Transform.AFFINE,
+        (frame.width / width, 0, 0, 0, step_y, (1 - step_y) / 2),
+        resample=Image.Resampling.NEAREST,
     )
 
 
@@ -340,15 +404,17 @@ def normalize_animation_frames_to_reference(
     target_canvas_wh: Tuple[int, int],
     target: CharacterSizeTarget,
     front_indices: Optional[Sequence[int]] = None,
+    direction_columns: Optional[int] = None,
 ) -> Tuple[List[Image.Image], Optional[SequenceScalePlan]]:
     """
-    Chuẩn hóa hàng loạt frame animation bằng cùng một cặp hệ số co giãn độc lập (scale_x, scale_y),
-    giữ sắc nét Pixel Art (Nearest Neighbor), bảo toàn nền trong suốt và căn chỉnh đồng nhất đường chân.
+    Chuẩn hóa kích thước theo số đo tham chiếu, giữ nền trong suốt và căn chung đường chân.
+    Với lưới theo hướng, dùng cùng tỷ lệ chiều cao cho dáng đứng và các bước đi của từng hướng.
 
     @param {Sequence[Image.Image]} frames Danh sách ảnh PIL các frame đã cắt và tách nền.
     @param {Tuple[int, int]} target_canvas_wh Kích thước canvas đích (width, height).
     @param {CharacterSizeTarget} target Thông số mục tiêu của nhân vật gốc.
     @param {Optional[Sequence[int]]} front_indices Chỉ số các frame chính diện dùng để đo chiều rộng đầu.
+    @param direction_columns Số cột mỗi hướng để áp dụng số đo tay cho dáng đứng và các bước đi.
     @returns {Tuple[List[Image.Image], Optional[SequenceScalePlan]]} Danh sách ảnh đã chuẩn hóa và kế hoạch co giãn.
     """
     target_w, target_h = target_canvas_wh
@@ -357,7 +423,8 @@ def normalize_animation_frames_to_reference(
 
     measurements = [_measure_frame(frame) for frame in frames]
     plan = compute_sequence_scale_plan(
-        measurements, target, target_canvas_wh, front_indices=front_indices
+        measurements, target, target_canvas_wh, front_indices=front_indices,
+        direction_columns=direction_columns,
     )
     if plan is None:
         empty_frames = [Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0)) for _ in frames]
@@ -366,18 +433,22 @@ def normalize_animation_frames_to_reference(
     # Tính trước kích thước từng frame để khóa chung một đường chân cố định, không cắt đỉnh đầu ở frame cao nhất
     projected_sizes: List[Optional[Tuple[int, int]]] = []
     max_final_h = 0
-    for item in measurements:
+    for index, item in enumerate(measurements):
         if item is None:
             projected_sizes.append(None)
             continue
         new_w = min(target_w, max(1, int(round(item.width * plan.scale_x))))
-        new_h = min(target_h, max(1, int(round(item.height * plan.scale_y))))
+        scale_y = plan.scale_y
+        if plan.direction_scales_y and direction_columns:
+            scale_y = plan.direction_scales_y[index // direction_columns]
+        new_h = min(target_h, max(1, int(round(item.height * scale_y))))
         projected_sizes.append((new_w, new_h))
         if new_h > max_final_h:
             max_final_h = new_h
 
     effective_bottom_margin = min(target.bottom_margin_px, max(0, target_h - max_final_h))
 
+    resize_frame = _resize_with_vertical_edges if plan.direction_scales_y else resize_sprite
     normalized_frames: List[Image.Image] = []
     for frame, item, dims in zip(frames, measurements, projected_sizes):
         canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
@@ -392,7 +463,7 @@ def normalize_animation_frames_to_reference(
         try:
             trimmed = rgba.crop(item.bbox)
             if (new_w, new_h) != trimmed.size:
-                resized = resize_sprite(trimmed, new_w, new_h)
+                resized = resize_frame(trimmed, new_w, new_h)
             else:
                 resized = trimmed
 

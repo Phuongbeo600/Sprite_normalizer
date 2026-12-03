@@ -38,8 +38,6 @@ export default function SheetInspector({
   gridCount,
   cellWidth,
   cellHeight,
-  remainderX,
-  remainderY,
   dimensions,
   busy,
   executeSliceSheet,
@@ -148,12 +146,8 @@ export default function SheetInspector({
 
         {gridValid && (
           <div className="atelier-inspector-info-card" style={{ margin: '2px 0' }}>
-            <p>{gridCount} frame · {cellWidth} × {cellHeight} px {manualCuts ? 'sau khi đệm' : 'mỗi ô'}</p>
-            {!manualCuts && (remainderX > 0 || remainderY > 0) && (
-              <span>
-                ✓ Tự động căn giữa lưới (bỏ {remainderX}px viền ngang, {remainderY}px viền dọc).
-              </span>
-            )}
+            <p>{gridCount} frame · {cellWidth} × {cellHeight} px {sheet ? 'mỗi frame' : 'mỗi ô dự kiến'}</p>
+            {!manualCuts && !sheet && <span>Khi cắt, hệ thống sẽ dò khe trong suốt giữa các ô.</span>}
           </div>
         )}
 

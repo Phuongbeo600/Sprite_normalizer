@@ -115,6 +115,7 @@ export function createSheetOperations({
         rows,
         columns,
         cuts: manualCuts,
+        sourceFrameSize: { width: frames[0].width, height: frames[0].height },
         frames: frames.map(({ png, ...details }) => ({
           ...details,
           url: `data:image/png;base64,${png}`,

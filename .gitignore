@@ -156,6 +156,7 @@ skills-lock.json
 .windsurf/
 .zcode/
 .zencoder/
+.taste-skill/
 skills/
 data/skills/
 
@@ -165,8 +166,11 @@ data/skills/
 # Toàn bộ thư mục tài liệu nội bộ dự án (docs/learning/, docs/agent/, docs/refactoring/, PDF, HTML)
 docs/*
 docs/refactoring/
-# Giữ lại kho kiến thức FAQ dùng chung cho Chatbot RAG (Online & Offline) trên Git
+# Giữ lại kho kiến thức FAQ dùng chung cho Chatbot RAG và bộ tài liệu hướng dẫn, báo cáo, kỹ thuật trên Git
 !docs/knowledge/
+!docs/guides/
+!docs/reports/
+!docs/technical/
 
 # ========================================================
 # 8. BỘ DỮ LIỆU GÁN NHÃN THỦ CÔNG CỤC BỘ (Local Labeling Dataset)

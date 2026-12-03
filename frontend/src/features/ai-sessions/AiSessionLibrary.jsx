@@ -1,7 +1,7 @@
 // 1. THƯ VIỆN NỀN TẢNG (Tải theo dự án và huỷ khi chuyển màn hình)
 import React, { useEffect, useRef, useState } from 'react';
 // 2. THƯ VIỆN BÊN NGOÀI (Biểu tượng)
-import { FolderOpen, RefreshCw } from 'lucide-react';
+import { FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (API mới, trình bày phân tích và tài nguyên ảnh đã có)
 import { readAiSession } from './aiSessionApi.js';
 import { useAiSession } from './AiSessionContext.jsx';
@@ -18,8 +18,9 @@ export default function AiSessionLibrary({ onShowSprite }) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const detailRequest = useRef(null);
+  const [deleteError, setDeleteError] = useState('');
   useEffect(() => () => detailRequest.current?.abort(), []);
-  useEffect(() => { setDetail(null); setDetailError(''); }, [context?.projectId]);
+  useEffect(() => { setDetail(null); setDetailError(''); setDeleteError(''); }, [context?.projectId]);
 
   const showDetail = async (id) => {
     detailRequest.current?.abort();
@@ -36,8 +37,16 @@ export default function AiSessionLibrary({ onShowSprite }) {
   };
   if (!context) return null;
   const items = context.sessions || [];
-  const loading = Boolean(context.sessionsLoading || detailLoading);
+  const loading = Boolean(context.sessionsLoading || detailLoading || context.deleting);
   const error = detailError || context.sessionsError || '';
+  const removeDetail = async () => {
+    if (!detail || context.opening || context.deleting || context.savingSession) return;
+    if (!window.confirm(`Xoá phiên “${detail.name}”? Ảnh gốc và ảnh kết quả trong kho vẫn được giữ nguyên.`)) return;
+    setDeleteError('');
+    try {
+      if (await context.removeSession(detail.id)) setDetail(null);
+    } catch (cause) { setDeleteError(cause.message); }
+  };
 
   return (
     <section className="ai-session-library">
@@ -61,7 +70,7 @@ export default function AiSessionLibrary({ onShowSprite }) {
       </div>
 
       {detail && (
-        <AssetDetailModal onClose={() => { if (!context.opening) setDetail(null); }} boxStyle={{ maxWidth: '880px' }}>
+        <AssetDetailModal onClose={() => { if (!context.opening && !context.deleting) { setDetail(null); setDeleteError(''); } }} boxStyle={{ maxWidth: '880px' }}>
           <div className="ai-session-detail-header">
             <div>
               <h2>{detail.name}</h2>
@@ -69,14 +78,14 @@ export default function AiSessionLibrary({ onShowSprite }) {
                 <span className="ai-session-detail-time">Cập nhật: {formatDate(detail.updated_at || detail.created_at)}</span>
               )}
             </div>
-            <button type="button" className="atelier-assets-btn-sub" disabled={context.opening} onClick={() => setDetail(null)}>
+            <button type="button" className="atelier-assets-btn-sub" disabled={context.opening || context.deleting} onClick={() => { setDetail(null); setDeleteError(''); }}>
               Đóng
             </button>
           </div>
 
           <div className="ai-session-detail-hero">
             <div className="ai-session-ref-box">
-              <span className="ai-session-section-label">Ảnh tham chiếu</span>
+              <span className="ai-session-section-label">Ảnh tham chiếu Tạo ảnh</span>
               {detail.reference_sprite_id ? (
                 <ProtectedAssetImage
                   src={`/api/sprites/${detail.reference_sprite_id}/raw?project_id=${context.projectId}`}
@@ -95,7 +104,18 @@ export default function AiSessionLibrary({ onShowSprite }) {
           </div>
 
           <div className="ai-session-detail-section">
-            <h3 className="ai-session-section-heading">Kích thước, số đo và màu</h3>
+            <h3 className="ai-session-section-heading">Ảnh gốc Phân tích và số đo/màu</h3>
+            {detail.analysis_snapshot != null ? <>
+              {detail.analysis_sprite_id ? <ProtectedAssetImage
+                src={`/api/sprites/${detail.analysis_sprite_id}/raw?project_id=${context.projectId}`}
+                alt="Ảnh gốc đã nạp ở Phân tích" className="ai-session-reference" />
+                : <p className="ai-session-muted">Chưa có hoặc không còn ảnh gốc Phân tích trong kho.</p>}
+              <AiSessionAnalysisView analysisData={detail.analysis_snapshot} />
+            </> : <p className="ai-session-muted">Phiên cũ chưa lưu riêng ảnh Phân tích; mở lại vẫn dùng ảnh tham chiếu như trước.</p>}
+          </div>
+
+          <div className="ai-session-detail-section">
+            <h3 className="ai-session-section-heading">Số đo/màu đã chuyển sang Tạo ảnh</h3>
             <AiSessionAnalysisView analysisData={detail.analysis_data} />
           </div>
 
@@ -120,15 +140,19 @@ export default function AiSessionLibrary({ onShowSprite }) {
           </div>
 
           {context.restoreError && <p role="alert" className="ai-session-error">{context.restoreError}</p>}
+          {deleteError && <p role="alert" className="ai-session-error">{deleteError}</p>}
 
           <div className="ai-session-detail-footer">
             <button
               type="button"
               className="atelier-assets-btn-sub primary-link"
-              disabled={context.opening}
+              disabled={context.opening || context.deleting || context.savingSession}
               onClick={async () => { if (await context.openSession(detail)) setDetail(null); }}
             >
               {context.opening ? 'Đang mở lại…' : 'Mở lại để chỉnh sửa'}
+            </button>
+            <button type="button" className="atelier-assets-btn-sub" disabled={context.opening || context.deleting || context.savingSession} onClick={removeDetail}>
+              <Trash2 size={14} />{context.deleting ? 'Đang xoá…' : 'Xoá phiên'}
             </button>
           </div>
         </AssetDetailModal>

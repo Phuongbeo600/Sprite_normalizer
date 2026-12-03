@@ -174,3 +174,22 @@ def update_ai_session(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Không thể cập nhật phiên AI: {str(exc)}",
         ) from exc
+
+
+@ai_sessions_router.delete("/{session_id}")
+def delete_ai_session(
+    project_id: int,
+    session_id: int,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional),
+    service: AiSessionService = Depends(get_ai_session_service),
+    db: Session = Depends(get_db),
+):
+    """Xoá bản lưu sau khi kiểm tra quyền dự án; không xoá sprite của người dùng."""
+    check_project_access(db, project_id, current_user)
+    try:
+        service.delete_session(db, project_id, session_id)
+        return {"status": "success", "data": {"id": session_id, "project_id": project_id}}
+    except AiSessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Không thể xoá phiên AI. Vui lòng thử lại.") from exc

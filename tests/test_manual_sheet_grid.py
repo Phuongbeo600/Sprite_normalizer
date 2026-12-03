@@ -140,6 +140,43 @@ class TestManualSheetGrid(unittest.TestCase):
         self.assertEqual([frame.size for frame in frames], [(4, 4)] * 6)
         self.assertEqual(frames[0].getpixel((0, 0)), (120, 10, 60, 255))
 
+    def test_auto_grid_moves_crossing_cuts_without_mixing_sprites(self):
+        """Dời đường cắt ngang và dọc vào khe trống, giữ đủ pixel theo đúng thứ tự."""
+        image = Image.new("RGBA", (100, 90))
+        boxes = [(left, top, right, bottom)
+                 for top, bottom in ((4, 20), (29, 45), (55, 76))
+                 for left, right in ((3, 12), (18, 33), (38, 53), (58, 73), (78, 95))]
+        colors = [(30 + index * 10, 80, 160, 255) for index in range(15)]
+        for box, color in zip(boxes, colors):
+            image.paste(color, box)
+
+        frames = list(slice_sheet(image, 3, 5, auto_anchor=True))
+
+        self.assertEqual(len(frames), 15)
+        self.assertEqual(len({frame.size for frame in frames}), 1)
+        for frame, (left, top, right, bottom), color in zip(frames, boxes, colors):
+            visible = [pixel for pixel in frame.getdata() if pixel[3] > 0]
+            self.assertEqual(set(visible), {color})
+            self.assertEqual(len(visible), (right - left) * (bottom - top))
+            self.assertEqual(frame.getchannel("A").getbbox()[3], frame.height)
+
+    def test_auto_grid_reports_an_unsafe_cut_and_allows_manual_override(self):
+        """Thông báo đường cắt dính nét ở API, vẫn cho phép dùng tọa độ do người dùng chọn."""
+        image = Image.new("RGBA", (40, 40))
+        image.paste((230, 40, 50, 255), (12, 8, 27, 31))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        files = {"file": ("touching.png", buffer.getvalue(), "image/png")}
+        fields = {"rows": "2", "columns": "1"}
+
+        response = self.client.post("/slice-sheet", data=fields, files=files)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("hàng 1 và 2", response.json()["detail"])
+        manual = self.client.post("/slice-sheet", data={**fields, "x_cuts_json": "[0,40]",
+                                                       "y_cuts_json": "[0,20,40]"}, files=files)
+        self.assertEqual(manual.status_code, 200)
+
     def test_library_pack_saves_manual_frames_and_actual_dimensions(self):
         """Bộ lưu thư viện nhận đúng PNG thủ công và metadata kích thước đã đệm."""
         saved = {}

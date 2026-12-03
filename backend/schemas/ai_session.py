@@ -55,6 +55,8 @@ class AiSessionUpsertRequest(BaseModel):
         None,
         description="Bản chụp JSON đầy đủ kết quả phân tích kích thước, số đo và màu sắc",
     )
+    analysis_image: Optional[str] = Field(None, description="Ảnh gốc nạp ở Phân tích, độc lập ảnh Tạo ảnh")
+    analysis_snapshot: Optional[Dict[str, Any]] = Field(None, description="Số đo và màu tương ứng ảnh Phân tích; null với phiên cũ")
     output_sprite_ids: List[int] = Field(
         default_factory=list,
         description="Danh sách mã định danh ảnh kết quả đã lưu vào Kho Tài Nguyên dự án",
@@ -76,7 +78,7 @@ class AiSessionUpsertRequest(BaseModel):
             raise ValueError(f"Nội dung prompt không được vượt quá {MAX_AI_SESSION_PROMPT_LENGTH} ký tự.")
         return value
 
-    @field_validator("reference_image")
+    @field_validator("reference_image", "analysis_image")
     @classmethod
     def validate_reference_image(cls, value: Optional[str]) -> Optional[str]:
         """Chỉ chấp nhận chuỗi Data URL ảnh Base64 hợp lệ; từ chối URL hoặc đường dẫn ngoài."""
