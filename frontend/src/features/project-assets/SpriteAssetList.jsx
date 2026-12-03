@@ -2,7 +2,7 @@
 import React from 'react';
 
 // 2. THƯ VIỆN BÊN NGOÀI (Biểu tượng thao tác)
-import { Eye, Trash2, RefreshCw, Clock, Download, LayoutGrid, List, Maximize2 } from "lucide-react";
+import { Eye, Trash2, RefreshCw, Clock, Download, LayoutGrid, List, Maximize2, Wrench } from "lucide-react";
 
 // 3. THÀNH PHẦN NỘI BỘ DỰ ÁN (Định dạng và tài nguyên dùng chung)
 import { PixelCrystal } from "../../shared/ui/PixelArtIcons";

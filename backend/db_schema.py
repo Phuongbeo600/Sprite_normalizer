@@ -122,6 +122,12 @@ def ensure_ai_session_columns(conn_or_session):
     existing_indexes = {idx["name"] for idx in inspector.get_indexes("project_ai_sessions")}
     existing_constraints = {c["name"] for c in inspector.get_unique_constraints("project_ai_sessions") if c.get("name")}
 
+    # Chỉ bổ sung cột nullable; không sửa hoặc suy diễn ảnh/số đo của các phiên cũ.
+    snapshot_type = "TEXT NULL" if connection.dialect.name == "sqlite" else "LONGTEXT NULL"
+    for column_name, column_type in (("analysis_sprite_id", "INTEGER NULL"), ("analysis_snapshot", snapshot_type)):
+        if column_name not in existing_columns:
+            conn_or_session.execute(text(f"ALTER TABLE project_ai_sessions ADD COLUMN {column_name} {column_type};"))
+
     if "normalized_name" not in existing_columns:
         conn_or_session.execute(text(
             f"ALTER TABLE project_ai_sessions ADD COLUMN normalized_name VARCHAR({AI_SESSION_NAME_MAX_LENGTH}) NULL;"

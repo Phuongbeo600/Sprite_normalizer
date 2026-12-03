@@ -1,0 +1,54 @@
+/* Scoped styles: inherit the Atelier palette without changing the surrounding application. */
+.task-feedback-boundary { position: relative; isolation: isolate; min-width: 0; }
+.task-feedback-boundary.is-busy { min-height: 410px; }
+.task-feedback-content { transition: opacity 150ms ease; }
+.is-busy > .task-feedback-content { opacity: .4; user-select: none; pointer-events: none; }
+.task-feedback-overlay {
+  position: absolute; inset: 0; z-index: 5; display: grid; place-items: center;
+  padding: 16px; box-sizing: border-box; background: rgba(12, 8, 23, .36);
+  border-radius: var(--atl-r-lg, 16px);
+}
+.task-feedback-panel {
+  box-sizing: border-box; width: min(100%, 440px); padding: 22px 28px 14px;
+  text-align: center; color: var(--atl-text-primary, #f5f3ff);
+  background: linear-gradient(145deg, rgba(48, 32, 68, .88), rgba(23, 16, 38, .93));
+  border: 1px solid rgba(216, 180, 254, .26);
+  border-radius: var(--atl-r-lg, 16px);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  outline: none;
+  box-shadow: 0 18px 48px rgba(6, 3, 16, .3), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.task-feedback-panel h3 { font: inherit; font-size: clamp(1.1rem, 2vw, 1.3rem); font-weight: 700; line-height: 1.35; margin: 2px 0 8px; }
+.task-feedback-panel p { line-height: 1.5; }
+.task-feedback-description { color: var(--atl-text-secondary, #b5a9ca); font-size: .84rem; margin: 0; }
+.task-feedback-cells { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 4px; max-width: 264px; margin: 20px auto 14px; }
+.task-feedback-cells i { aspect-ratio: 1; border: 1px solid rgba(192, 160, 223, .24); background: #a98bd612; animation: task-cell 1.8s linear infinite; animation-delay: calc(var(--cell) * 90ms); }
+.task-feedback-elapsed { font-size: .8rem; margin: 0 0 8px; }
+.task-feedback-elapsed time { font-variant-numeric: tabular-nums; }
+.task-feedback-hint { font-size: .76rem; color: var(--atl-text-secondary, #b5a9ca); margin: 0; min-height: 2.9em; }
+.task-feedback-motion { border: 1px solid transparent; border-radius: var(--atl-r-sm, 8px); background: transparent; font: inherit; font-size: .7rem; color: var(--atl-text-secondary, #b5a9ca); cursor: pointer; min-height: 32px; padding: 6px 10px; }
+.task-feedback-motion:hover { color: var(--atl-text-primary, #f5f3ff); background: rgba(192, 132, 252, .08); border-color: var(--atl-border-amethyst, rgba(168, 85, 247, .18)); }
+.task-feedback-motion:focus-visible { outline: 2px solid var(--text-highlight, #c6b3e6); outline-offset: 1px; }
+.pixel-forge { display: block; width: 160px; height: 120px; margin: 0 auto 4px; overflow: visible; }
+.pixel-forge-hammer { transform-origin: 73px 9px; animation: forge-hammer 1.2s steps(4, end) infinite; }
+.pixel-forge-sparks { transform-origin: 48px 36px; animation: forge-sparks 1.2s steps(3, end) infinite; }
+.pixel-forge-ingot { animation: forge-heat 1.2s steps(2, end) infinite; }
+@keyframes forge-hammer { 0%, 100% { transform: rotate(22deg); } 40% { transform: rotate(-12deg); } 55%, 65% { transform: rotate(-20deg) translateY(3px); } 80% { transform: rotate(5deg); } }
+@keyframes forge-sparks { 0%, 42%, 100% { opacity: 0; transform: translateY(3px) scale(.7); } 55% { opacity: 1; transform: translateY(0) scale(1); } 85% { opacity: 0; transform: translateY(-8px) scale(1.3); } }
+@keyframes forge-heat { 0%, 100% { opacity: .8; } 55% { opacity: 1; } }
+@keyframes task-cell { 0%, 35%, 100% { background: #a98bd612; box-shadow: none; } 12%, 24% { background: var(--atl-amethyst-light, #c084fc); box-shadow: 0 0 5px #b892e533; } }
+.task-feedback-overlay.is-paused * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .task-feedback-overlay * { animation: none !important; }
+  .task-feedback-cells i:nth-child(n+6):nth-child(-n+9) { background: var(--atl-amethyst-light, #c084fc); }
+  .task-feedback-motion { display: none; }
+  .task-feedback-content { transition: none; }
+}
+@media (max-width: 480px) {
+  .task-feedback-overlay { padding: 8px; }
+  .task-feedback-panel { padding: 18px 14px 10px; }
+  .task-feedback-cells { gap: 3px; }
+  .task-feedback-description { font-size: .8rem; }
+  .task-feedback-motion { min-height: 44px; }
+}

@@ -5,7 +5,7 @@ import { getAuthHeaders } from '../../shared/api/authHeaders.js';
 import { readImageDataUrl } from './aiSessionApi.js';
 // 4. CẤU HÌNH (Không lưu gợi ý nâng cao hay thông tin xác thực)
 
-export function buildSessionSnapshot({ prompt = '', referenceImage = null, generatedGallery = [] } = {}) {
+export function buildSessionSnapshot({ prompt = '', referenceImage = null, generatedGallery = [], analysisDraft = null } = {}) {
   const outputIds = [...new Set(
     (generatedGallery || [])
       .filter((item) => item?.saved_to_project && item?.saved_sprite_id)
@@ -14,11 +14,13 @@ export function buildSessionSnapshot({ prompt = '', referenceImage = null, gener
   return JSON.stringify({
     prompt: typeof prompt === 'string' ? prompt : '',
     referenceImage: referenceImage || null,
+    analysisImage: analysisDraft?.image || null,
+    analysisSnapshot: analysisDraft ? normalizeAnalysisSnapshot(analysisDraft.data) : null,
     outputIds,
   });
 }
 
-export function buildSessionPayload({ name, prompt, referenceImage, anatomyData, generatedGallery }) {
+export function buildSessionPayload({ name, prompt, referenceImage, anatomyData, generatedGallery, analysisDraft }) {
   const analysis = anatomyData?.analysis_data || {
     native_size_wh: anatomyData?.native_size_wh || null,
     metrics: anatomyData?.metrics || null,
@@ -32,6 +34,7 @@ export function buildSessionPayload({ name, prompt, referenceImage, anatomyData,
     name: name.trim(), prompt, analysis_data: referenceImage ? analysis : null,
     // TODO(BE): Lưu/tái sử dụng ảnh này bằng hash, trả reference_sprite_id; không chép ảnh kết quả.
     reference_image: referenceImage || null,
+    ...(analysisDraft ? { analysis_image: analysisDraft.image || null, analysis_snapshot: analysisDraft.data || {} } : {}),
     output_sprite_ids: [...new Set((generatedGallery || []).filter((item) => item.saved_to_project && item.saved_sprite_id)
       .map((item) => item.saved_sprite_id))],
   };
@@ -55,6 +58,12 @@ export async function hydrateSession(session, projectId, signal) {
   const referenceImage = session.reference_sprite_id
     ? await readImageDataUrl(imageUrl(session.reference_sprite_id, 'raw'), signal) : null;
   if (!referenceImage && session.reference_sprite_id) warnings.push('Ảnh tham chiếu không còn trong kho.');
+  // Phiên cũ giữ cách khôi phục cũ; phiên mới không lấy ảnh Tạo ảnh thay cho ảnh Phân tích bị thiếu.
+  const separateAnalysis = session.analysis_snapshot != null;
+  const analysisImage = separateAnalysis
+    ? (session.analysis_sprite_id ? await readImageDataUrl(imageUrl(session.analysis_sprite_id, 'raw'), signal) : null)
+    : referenceImage;
+  if (separateAnalysis && session.analysis_sprite_id && !analysisImage) warnings.push('Ảnh Phân tích không còn trong kho.');
   const gallery = [];
   for (const output of session.outputs || []) {
     if (!output.has_raw && !output.has_processed) { warnings.push('Một ảnh kết quả không còn trong kho.'); continue; }
@@ -77,11 +86,23 @@ export async function hydrateSession(session, projectId, signal) {
       post_processing: processed ? { status: 'success', sheet_data_url: processed,
         sheet_b64_data: processed.split(',')[1], frames, rows: 3, columns: 5 } : null });
   }
-  let referenceFile = null;
-  if (referenceImage) {
-    const mime = referenceImage.slice(5, referenceImage.indexOf(';'));
-    const bytes = Uint8Array.from(atob(referenceImage.split(',')[1]), (character) => character.charCodeAt(0));
-    referenceFile = new File([bytes], 'reference.png', { type: mime });
-  }
-  return { session, referenceImage, referenceFile, gallery, warnings };
+  const referenceFile = dataUrlToFile(referenceImage, 'reference.png');
+  const analysisFile = dataUrlToFile(analysisImage, 'analysis.png');
+  return { session, referenceImage, referenceFile, analysisImage, analysisFile, gallery, warnings };
+}
+
+/** Tạo File để khôi phục ảnh của đúng tab từ dữ liệu đã đọc qua API có xác thực. */
+function dataUrlToFile(dataUrl, name) {
+  if (!dataUrl) return null;
+  const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
+  const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (character) => character.charCodeAt(0));
+  return new File([bytes], name, { type: mime });
+}
+
+/** Chuẩn hoá trường mặc định để mở bản lưu không bị nhận nhầm là vừa sửa số đo. */
+function normalizeAnalysisSnapshot(data = {}) {
+  const profile = data?.profile_data || {};
+  return { ...data, native_size_wh: data?.native_size_wh || null, metrics: data?.metrics || null,
+    profile_data: { palette_metrics: null, pixel_art_report: null, region_measurements: null, manual_region_measurements: null, ...profile },
+    color_count: profile.palette_metrics?.total_colors ?? profile.pixel_art_report?.palette?.total_colors ?? data?.color_count ?? null };
 }

@@ -38,6 +38,7 @@ import {
 import { saveCharacterSheet, restoreCharacterSheet } from './characterPersistence';
 // Các hàm tạo, ghép và cắt sprite sheet trên canvas.
 import { createDemoSpriteSheet } from './spriteSheets';
+import { importAnchoredSheet } from './importAnchoredSheet';
 // Hàm dựng cửa sổ ghép ảnh và canvas xem trước.
 import { renderSlotTemplateDialog } from './renderSlotTemplateDialog';
 // Mô phỏng, vẽ canvas và phiên chỉnh sửa ô có trách nhiệm độc lập.
@@ -97,6 +98,8 @@ export default function GodotTestbed({
   const dropdownRef = useRef(null);
   const mapDropdownRef = useRef(null);
   const mapFileInputRef = useRef(null);
+  const sheetImportRef = useRef(null);
+  const [importingSheet, setImportingSheet] = useState(false);
 
   // ========================================================
   // TRẠNG THÁI MODAL KHUNG Ô CHỌN / CHỈNH SỬA ẢNH (SLOT TEMPLATE)
@@ -457,52 +460,48 @@ export default function GodotTestbed({
   };
 
   // CHỨC NĂNG 1: THÊM NHÂN VẬT TỪ SPRITE SHEET GỘP
-  const handleAddCharacterSheet = (event) => {
+  useEffect(() => () => sheetImportRef.current?.abort(), [currentProject?.id]);
+
+  const handleAddCharacterSheet = async (event) => {
     const file = event.target.files[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || sheetImportRef.current) return;
 
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const defaultRows = 3;
-      const defaultCols = 5;
-      const cWidth = Math.floor(img.naturalWidth / defaultCols);
-      const cHeight = Math.floor(img.naturalHeight / defaultRows);
+    const request = new AbortController();
+    sheetImportRef.current = request;
+    setImportingSheet(true);
+    setErrorMsg('');
 
-      const newId = `char_${Date.now()}`;
+    try {
+      const sheet = await importAnchoredSheet(file, request.signal);
+      if (request.signal.aborted) return;
+
       const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
       const newChar = {
-        id: newId,
+        ...sheet,
+        id: 'char_' + Date.now(),
         name: cleanName.charAt(0).toUpperCase() + cleanName.slice(1),
         icon: '📜',
-        sheetImage: img,
-        sheetUrl: url,
         sheetFileName: file.name,
-        rows: defaultRows,
-        columns: defaultCols,
         fps: 8,
         moveSpeed: 130,
-        cellWidth: cWidth > 0 ? cWidth : 64,
-        cellHeight: cHeight > 0 ? cHeight : 64,
         scale: 1.0,
         isCustom: true,
         hasUnsavedChanges: true
       };
-
-      const newX = 160 + characters.length * 90;
-      rosterStateRef.current.push(createRosterState(Math.min(1150, newX), groundY));
-
-      const updated = [...characters, newChar];
-      setCharacters(updated);
-      setActiveCharIdx(updated.length - 1);
-      setErrorMsg('');
+      const index = rosterStateRef.current.length;
+      rosterStateRef.current.push(createRosterState(Math.min(1150, 160 + index * 90), groundY));
+      setCharacters((previous) => [...previous, newChar]);
+      setActiveCharIdx(index);
       setSaveSuccessMsg('');
-    };
-    img.onerror = () => {
-      setErrorMsg('Không thể đọc Sprite Sheet. Vui lòng kiểm tra lại định dạng tệp ảnh.');
-    };
-    img.src = url;
+    } catch (err) {
+      if (!request.signal.aborted) {
+        setErrorMsg(err.message || 'Không thể căn tâm và neo chân cho Sprite Sheet.');
+      }
+    } finally {
+      sheetImportRef.current = null;
+      setImportingSheet(false);
+    }
   };
 
   // Thay đổi ảnh Sprite nhanh bằng file Sprite Sheet
@@ -702,12 +701,42 @@ export default function GodotTestbed({
     setActiveCharIdx((prev) => (prev >= updated.length ? updated.length - 1 : prev));
   };
 
-  // Bắt phím WASD / TAB
+  // Bắt phím WASD / TAB (dùng e.code vật lý để không bị kẹt phím khi bật Unikey tiếng Việt)
   useEffect(() => {
+    const codeToMovementKey = {
+      KeyW: 'w',
+      KeyA: 'a',
+      KeyS: 's',
+      KeyD: 'd',
+      ArrowUp: 'arrowup',
+      ArrowDown: 'arrowdown',
+      ArrowLeft: 'arrowleft',
+      ArrowRight: 'arrowright',
+    };
+
+    const resolveMovementKey = (e) => {
+      if (e.code && codeToMovementKey[e.code]) {
+        return codeToMovementKey[e.code];
+      }
+      const fallback = (e.key || '').toLowerCase();
+      return ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(fallback)
+        ? fallback
+        : null;
+    };
+
+    const resetMovementKeys = () => {
+      keysPressed.current = {};
+    };
+
+    if (isSlotModalOpen) {
+      resetMovementKeys();
+    }
+
     const handleKeyDown = (e) => {
       if (isSlotModalOpen) return;
 
       if (['input', 'textarea'].includes(document.activeElement?.tagName?.toLowerCase())) {
+        resetMovementKeys();
         return;
       }
 
@@ -734,24 +763,36 @@ export default function GodotTestbed({
         return;
       }
 
-      const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-        keysPressed.current[k] = true;
+      const movementKey = resolveMovementKey(e);
+      if (movementKey) {
+        e.preventDefault();
+        // Lưu dấu thời gian nhấn/lặp phím để tự nhả nếu Unikey nuốt mất sự kiện keyup
+        keysPressed.current[movementKey] = performance.now();
       }
     };
 
     const handleKeyUp = (e) => {
-      const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-        keysPressed.current[k] = false;
+      const movementKey = resolveMovementKey(e);
+      if (movementKey) {
+        delete keysPressed.current[movementKey];
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        resetMovementKeys();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', resetMovementKeys);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', resetMovementKeys);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [isSlotModalOpen]);
 
@@ -852,6 +893,14 @@ export default function GodotTestbed({
       const ctx = canvas.getContext('2d');
       const w = canvas.width;
       const h = canvas.height;
+
+      // Tự nhả phím bị kẹt nếu Unikey (Telex aa/dd) nuốt mất sự kiện keyup ở cấp hệ điều hành
+      const nowMs = performance.now();
+      for (const [k, ts] of Object.entries(keysPressed.current)) {
+        if (typeof ts === 'number' && nowMs - ts > 1150) {
+          delete keysPressed.current[k];
+        }
+      }
 
       advanceTestbedSimulation({characters, roster: rosterStateRef.current, activeCharIdx, keys: keysPressed.current, isDragging: isDraggingRef.current, delta, w, h, groundY});
       drawTestbedCanvas(ctx, {characters, roster: rosterStateRef.current, activeCharIdx, w, h, groundY, mapImage, showFloorGrid, showGroundLine, showCollision, showOrigin, showGuidelines, pixelZoom});
@@ -1061,12 +1110,13 @@ export default function GodotTestbed({
                   <Layers size={18} color="#c084fc" />
                   <div>
                     <div className="atelier-godot-dropdown-item-title">1. Nhập từ Sprite Sheet</div>
-                    <div className="atelier-godot-dropdown-item-desc">1 tệp ảnh lưới chia hàng × cột</div>
+                    <div className="atelier-godot-dropdown-item-desc">Ảnh lưới 3 × 5, tự căn tâm và neo chân</div>
                   </div>
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     style={{ display: 'none' }}
+                    disabled={importingSheet}
                     onChange={(e) => {
                       setAddMenuOpen(false);
                       handleAddCharacterSheet(e);
@@ -1133,6 +1183,9 @@ export default function GodotTestbed({
         </div>
       )}
 
+      {importingSheet && (
+        <p role="status">Đang căn tâm và neo chân cho Sprite Sheet…</p>
+      )}
       {errorMsg && (
         <div style={{ padding: '8px 12px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: '6px', color: '#fca5a5', fontSize: '0.8rem' }}>
           {errorMsg}

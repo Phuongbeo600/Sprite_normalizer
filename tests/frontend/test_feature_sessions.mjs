@@ -12,22 +12,39 @@ const root = 'frontend/src/features/';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const jsonResponse = (data, ok = true) => ({ ok, json: async () => data });
 
-test('phiên đăng nhập giữ tài khoản mẫu, ghi hồ sơ và cờ chủ động đăng xuất', () => {
+test('chỉ khôi phục phiên có JWT chưa hết hạn cho đúng tài khoản', () => {
   const data = new Map();
   const localStorage = { getItem: (key) => data.get(key) ?? null,
     setItem: (key, value) => data.set(key, value), removeItem: (key) => data.delete(key) };
-  const mount = () => mountHook(`${root}authentication/useAuthSession.js`, 'useAuthSession', {}, { localStorage });
+  const mount = () => mountHook(
+    `${root}authentication/useAuthSession.js`, 'useAuthSession', {}, { localStorage, atob }
+  );
+  const token = (exp, sub = '3') => {
+    const claims = Buffer.from(JSON.stringify({ sub, exp })).toString('base64url');
+    return ['header', claims, 'signature'].join('.');
+  };
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  const user = { id: 3, username: 'user', role: 'admin', access_token: token(expires) };
+
+  assert.equal(mount().value.currentUser, null);
+  data.set('sprite_current_user', JSON.stringify({ id: 2, username: 'demo' }));
+  assert.equal(mount().value.currentUser, null);
+  data.set('sprite_current_user', JSON.stringify({ ...user, access_token: token(1) }));
+  assert.equal(mount().value.currentUser, null);
+  data.set('sprite_current_user', JSON.stringify({ ...user, access_token: token(expires, '2') }));
+  assert.equal(mount().value.currentUser, null);
+  data.set('sprite_current_user', '{broken');
+  assert.equal(mount().value.currentUser, null);
+
   const session = mount();
-  assert.equal(session.value.currentUser.username, 'origin@gmail.com');
+  session.value.loginUser(user);
+  assert.equal(session.render().currentUser.id, 3);
+  assert.equal(mount().value.currentUser.username, 'user');
+  session.value.updateProfile({ id: 3, username: 'updated', role: 'admin' });
+  assert.equal(mount().value.currentUser.username, 'updated');
+  assert.equal(mount().value.currentUser.access_token, user.access_token);
   session.value.logoutUser();
   assert.equal(session.render().currentUser, null);
-  assert.equal(mount().value.currentUser, null);
-  session.value.loginUser({ id: 3, username: 'user', role: 'admin' });
-  assert.equal(session.render().currentUser.id, 3);
-  assert.equal(data.has('sprite_logged_out'), false);
-  session.value.updateProfile({ id: 3, username: 'updated' });
-  assert.equal(mount().value.currentUser.username, 'updated');
-  data.set('sprite_current_user', '{broken');
   assert.equal(mount().value.currentUser, null);
 });
 

@@ -23,6 +23,7 @@ import { useAnalysisSession } from './useAnalysisSession';
 // ========================================================
 // Kế thừa phong cách Dark Fantasy Atelier từ analysis-atelier.css
 import { useAiSession } from '../ai-sessions/AiSessionContext.jsx';
+import { useAnalysisDraft } from './useAnalysisDraft.js';
 import './analysis-atelier.css';
 
 /**
@@ -49,6 +50,8 @@ export default function ProjectAnalysis({
   const {
     reference,
     referenceSize,
+    restoredColorCount,
+    referenceSizeError,
     metrics,
     colorError,
     localAction,
@@ -60,6 +63,7 @@ export default function ProjectAnalysis({
     pixelReport,
     progress,
   } = useAnalysisSession({ restoreRequest: aiSession?.restoreRequest });
+  useAnalysisDraft({ reference, referenceSize, metrics, profileData, restoredColorCount, referenceSizeError, onChange: aiSession?.setAnalysisDraft });
 
   /**
    * Chuyển sang tab Tạo ảnh AI và đính kèm ảnh tham chiếu cùng kích thước ảnh mẫu gốc (W × H)

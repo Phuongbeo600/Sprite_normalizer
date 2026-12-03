@@ -50,7 +50,8 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
 
   if (!context) return null;
 
-  const currentSnapshot = buildSessionSnapshot({ prompt, referenceImage, generatedGallery });
+  const analysisDraft = context.analysisDraft;
+  const currentSnapshot = buildSessionSnapshot({ prompt, referenceImage, generatedGallery, analysisDraft });
   const hasSavedSession = Boolean(context.savedSession?.id);
   const existingSessions = context.sessions || [];
   const primaryCheck = validateUniqueName({
@@ -78,11 +79,16 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
 
   const save = async (asNew = false) => {
     const check = asNew ? saveAsNewCheck : primaryCheck;
-    if (saving || disabled || !prompt.trim()) return;
+    if (saving || disabled || context.deleting || !prompt.trim()) return;
+    if (analysisDraft?.loading || analysisDraft?.error) {
+      setError(analysisDraft.error || 'Đang đọc ảnh gốc Phân tích, vui lòng chờ rồi lưu lại.');
+      return;
+    }
     if (check.error) {
       setError(check.error);
       return;
     }
+    if (context.beginSave && !context.beginSave()) return;
     const controller = new AbortController();
     pending.current = controller;
     setSaving(true);
@@ -91,7 +97,7 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
     try {
       const result = await saveAiSession(
         context.projectId,
-        buildSessionPayload({ name: check.cleanName, prompt, referenceImage, anatomyData, generatedGallery }),
+        buildSessionPayload({ name: check.cleanName, prompt, referenceImage, anatomyData, generatedGallery, analysisDraft }),
         asNew ? null : context.savedSession?.id,
         controller.signal
       );
@@ -105,6 +111,7 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause.message);
     } finally {
+      context.endSave?.();
       if (!controller.signal.aborted) setSaving(false);
     }
   };
@@ -177,7 +184,7 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
               type="button"
               className={`atelier-assets-btn-sub${isDirty || isReadyToSave ? ' ai-session-action-highlight' : ''}`}
               onClick={() => save(false)}
-              disabled={saving || disabled || Boolean(primaryCheck.error) || !prompt.trim()}
+              disabled={saving || disabled || context.deleting || analysisDraft?.loading || Boolean(primaryCheck.error) || !prompt.trim()}
             >
               <Save size={15} />
               <span>{saving ? 'Đang lưu…' : hasSavedSession ? 'Cập nhật phiên' : 'Lưu phiên vào dự án'}</span>
@@ -188,7 +195,7 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
                 type="button"
                 className="atelier-assets-btn-sub"
                 onClick={() => save(true)}
-                disabled={saving || disabled || Boolean(saveAsNewCheck.error) || !prompt.trim()}
+                disabled={saving || disabled || context.deleting || analysisDraft?.loading || Boolean(saveAsNewCheck.error) || !prompt.trim()}
                 title={saveAsNewCheck.isDuplicate ? 'Đổi sang tên khác để lưu thành bản mới' : ''}
               >
                 Lưu thành bản mới
@@ -197,7 +204,7 @@ export default function AiSessionSaveBar({ prompt, referenceImage, anatomyData, 
           </div>
 
           <p className="ai-session-popover-hint">
-            Lưu ảnh tham chiếu, số đo, màu, nội dung ô prompt hiện tại và liên kết ảnh kết quả đã lưu.
+            Lưu riêng ảnh gốc Phân tích cùng số đo/màu, ảnh tham chiếu Tạo ảnh, prompt và liên kết ảnh kết quả.
           </p>
           {(error || duplicatePreviewError) && <p className="ai-session-error" role="alert">{error || duplicatePreviewError}</p>}
           {message && <p className="ai-session-success" role="status">{message}</p>}

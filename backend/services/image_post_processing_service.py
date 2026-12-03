@@ -197,17 +197,19 @@ class ImagePostProcessingService:
                 (width, height),
                 size_target,
                 front_indices=front_indices,
+                direction_columns=columns,
             )
             if plan is not None:
                 logger.info(
                     'Chuẩn hóa kích thước nhân vật: ref=(H=%.1f, headW=%s), gen=(H=%.1f, headW=%s), '
-                    'scale=(X=%.3f, Y=%.3f), overflow_k=%.3f, front_only=%s',
+                    'scale=(X=%.3f, Y=%.3f), scale_y_by_direction=%s, overflow_k=%.3f, front_only=%s',
                     size_target.height_px,
                     size_target.head_width_px,
                     plan.measured_height_px,
                     plan.measured_head_width_px,
                     plan.scale_x,
                     plan.scale_y,
+                    plan.direction_scales_y,
                     plan.overflow_factor,
                     plan.used_front_frames,
                 )

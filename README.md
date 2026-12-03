@@ -104,7 +104,7 @@ Một số quyết định kỹ thuật đáng chú ý trong codebase:
 - **Giữ trạng thái màn hình giữa các tab:** các màn hình làm việc trong [ProjectTabs.jsx](frontend/src/app/ProjectTabs.jsx) dùng thuộc tính `hidden` thay vì unmount để tránh mất ảnh đang chỉnh sửa hoặc kết quả thử nghiệm khi chuyển tab.
 - **Tải model local theo nhu cầu:** model GGUF và runtime `llama-cpp` không đóng gói vào Git hay Docker image; người dùng tải qua [models_manifest.json](backend/config/models_manifest.json) có kiểm tra SHA-256.
 
-Tài liệu phân tích kiến trúc chi tiết xem tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Tài liệu phân tích kiến trúc chi tiết xem tại [docs/technical/ARCHITECTURE.md](docs/technical/ARCHITECTURE.md).
 
 ---
 
@@ -133,7 +133,9 @@ Sprite_normalizer/
 │   │   ├── constants/ & styles/# Dữ liệu hằng số và hệ thống biến CSS
 │   └── package.json            # Cấu hình và thư viện Frontend
 ├── docs/
-│   ├── ARCHITECTURE.md         # Kiến trúc kỹ thuật và các điểm mở rộng
+│   ├── guides/                 # Hướng dẫn cài đặt & sử dụng (PDF)
+│   ├── reports/                # Báo cáo sản phẩm & nhật ký sử dụng AI
+│   ├── technical/              # Kiến trúc kỹ thuật (ARCHITECTURE.md) và tài liệu bàn giao
 │   └── knowledge/              # Tài liệu hướng dẫn sử dụng & nguồn tri thức cho Chatbot RAG
 ├── tests/                      # Bộ kiểm thử Python (unittest) và kiểm thử logic Frontend (node:test)
 ├── tools/maintenance/          # Script bảo trì dữ liệu
@@ -327,7 +329,10 @@ docker run -p 8000:8000 --env-file .env sprite-normalizer
 
 ## Tài liệu liên quan
 
-- [Kiến trúc hệ thống & hướng dẫn mở rộng](docs/ARCHITECTURE.md)
+- [Hướng dẫn cài đặt & vận hành hệ thống (PDF)](docs/guides/HUONG_DAN_CAI_DAT.pdf)
+- [Hướng dẫn sử dụng (PDF)](docs/guides/HUONG_DAN_SU_DUNG.pdf)
+- [Báo cáo sản phẩm (PDF)](docs/reports/Báo cáo sản phẩm.pdf)
+- [Kiến trúc hệ thống & hướng dẫn mở rộng](docs/technical/ARCHITECTURE.md)
 - [Nhật ký thay đổi (Changelog)](CHANGELOG.md)
 - [Hướng dẫn bắt đầu, tài khoản & dự án](docs/knowledge/03_bat_dau_tai_khoan_du_an.md)
 - [Phân tích Sprite & Tạo ảnh AI](docs/knowledge/04_phan_tich_va_tao_anh_ai.md)
@@ -341,7 +346,7 @@ docker run -p 8000:8000 --env-file .env sprite-normalizer
 
 ## Định hướng phát triển
 
-Theo danh sách vấn đề kỹ thuật đã ghi nhận trong [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), các cải tiến tiếp theo cho tầng đo lường lõi gồm:
+Theo danh sách vấn đề kỹ thuật đã ghi nhận trong [docs/technical/ARCHITECTURE.md](docs/technical/ARCHITECTURE.md), các cải tiến tiếp theo cho tầng đo lường lõi gồm:
 
 - Tính độ bão hòa trung bình có trọng số theo diện tích pixel thay vì trung bình cộng trên các màu độc nhất.
 - Đo độ tương phản giữa nhóm màu Base và Shadow lân cận thay vì lấy cực trị toàn sprite (giúp tránh sai lệch do viền đen).

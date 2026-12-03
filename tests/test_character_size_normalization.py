@@ -408,6 +408,59 @@ class TestCharacterSizeNormalization(unittest.TestCase):
             self.assertLessEqual(abs(m_direct.visible_height - 36), 1)
             self.assertLessEqual(abs(m_direct.head_width - 16), 1)
 
+    def test_reference_height_matches_each_idle_and_scales_walk_with_its_direction(self):
+        """Chiều cao tham chiếu áp dụng cho từng hướng, ưu tiên số đo tay hơn số đo tự động."""
+        frames = []
+        for idle_height in (24, 30, 36):
+            for offset in (0, -4, 2, -2, 0):
+                frames.append(_draw_pixel_character(
+                    64, 64, head_w=12, head_h=8, neck_w=5, neck_h=3,
+                    body_w=19, body_h=idle_height + offset - 11, bottom_margin=4,
+                ))
+        sheet = _build_sheet_from_frames(frames)
+        sheet_b64 = _encode_png_b64(sheet)
+        item = GeneratedImageItem(id="manual_height", b64_data=sheet_b64, data_url=f"data:image/png;base64,{sheet_b64}")
+        reference = {"canvas_width": 64, "canvas_height": 64, "visible_height": 32,
+                     "visible_y_max": 59, "head_width": 28}
+        reference_image = _draw_pixel_character(64, 64, 12, 8, 5, 3, 19, 21, bottom_margin=4)
+        reference_b64 = _encode_png_b64(reference_image)
+
+        for manual_height in (None, 28, 42):
+            with self.subTest(manual_height=manual_height):
+                height = manual_height if manual_height is not None else 32
+                report = None if manual_height is None else {
+                    "image_size_px": [64, 64],
+                    "measurements": {"body_height": {"value_px": manual_height, "status": "measured"}},
+                }
+                result = ImagePostProcessingService.process(
+                    item, (64, 64), reference_metrics=reference if report else None,
+                    manual_region_measurements=report, reference_image_b64=reference_b64,
+                )
+
+                self.assertEqual(result.status, "success")
+                self.assertEqual(len(result.frames), 15)
+                for row, idle_height in enumerate((24, 30, 36)):
+                    for col, offset in enumerate((0, -4, 2, -2, 0)):
+                        with Image.open(io.BytesIO(b64decode(result.frames[row * 5 + col].b64_data))) as img:
+                            left, top, right, bottom = img.getchannel("A").getbbox()
+                        self.assertEqual(bottom - top, round((idle_height + offset) * height / idle_height))
+                        if report is not None:
+                            self.assertEqual(right - left, 19)
+                        self.assertEqual(bottom, 60)
+
+    def test_manual_height_keeps_thin_head_and_foot_rows_when_shrinking(self):
+        """Thu chiều cao giữ cả hàng pixel ở đỉnh đầu và dưới gót làm mốc đo."""
+        frame = _draw_pixel_character(48, 48, 12, 8, 5, 3, 19, 17, bottom_margin=10)
+        frame.putpixel((24, 8), COLOR_HEAD)
+        frame.putpixel((24, 39), COLOR_LEGS)
+        target = CharacterSizeTarget(height_px=10, height_is_manual=True)
+
+        normalized, _ = normalize_animation_frames_to_reference(
+            [frame], (48, 48), target, direction_columns=5,
+        )
+
+        self.assertEqual(normalized[0].getchannel("A").getbbox()[1::2], (38, 48))
+
     def test_side_row_frames_are_mirrored_right_while_front_and_back_preserved(self):
         """Hàng 2 (Side View, index 5..9) phải được lật ngang sang phải; Hàng 1 và Hàng 3 giữ nguyên."""
         # Arrange: Tạo 15 frame đặt dấu mốc màu xanh lá lệch sang TRÁI trên đầu nhân vật

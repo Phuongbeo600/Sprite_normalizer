@@ -351,3 +351,70 @@ class TestAiSessionsBackend(unittest.TestCase):
             self.assertIsInstance(res.json()["detail"], str)
             self.assertEqual(self.db.execute(text("SELECT COUNT(*) FROM project_sprites")).scalar(), sprite_count_before)
             self.assertEqual(self.db.execute(text("SELECT COUNT(*) FROM project_ai_sessions")).scalar(), 0)
+
+    def test_delete_session_keeps_images_and_checks_project(self):
+        """Xoá đúng phiên và liên kết, không xoá ảnh hoặc cho phép truy cập chéo dự án."""
+        with self._client(), TestClient(self.app) as client:
+            result = client.post("/api/projects/7/ai-sessions", json={
+                "name": "Phiên để xoá", "prompt": "knight", "reference_image": self.ref_data_url,
+                "analysis_image": _to_data_url(self.out_raw_2), "analysis_snapshot": {"color_count": 5},
+                "output_sprite_ids": [self.sprite_1_id],
+            })
+            sid = result.json()["data"]["id"]
+            before = list(self.db.execute(text("SELECT * FROM project_sprites ORDER BY id")).all())
+            self.assertEqual(client.delete(f"/api/projects/8/ai-sessions/{sid}").status_code, 404)
+            self.assertEqual(client.delete(f"/api/projects/9/ai-sessions/{sid}").status_code, 403)
+            response = client.delete(f"/api/projects/7/ai-sessions/{sid}")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(client.get(f"/api/projects/7/ai-sessions/{sid}").status_code, 404)
+            self.assertEqual(list(self.db.execute(text("SELECT * FROM project_sprites ORDER BY id")).all()), before)
+            self.assertEqual(self.db.execute(text("SELECT COUNT(*) FROM project_ai_session_sprites WHERE session_id=:id"), {"id": sid}).scalar(), 0)
+
+    def test_separate_analysis_survives_reference_changes_and_legacy_updates(self):
+        """Ảnh và số đo Phân tích độc lập, client cũ không ghi đè các trường bổ sung."""
+        with self._client(), TestClient(self.app) as client:
+            payload = {"name": "Hai ảnh", "prompt": "knight", "reference_image": self.ref_data_url,
+                       "analysis_image": _to_data_url(self.out_raw_2), "analysis_snapshot": {"color_count": 9},
+                       "analysis_data": {"color_count": 2}}
+            sid = client.post("/api/projects/7/ai-sessions", json=payload).json()["data"]["id"]
+            detail = client.get(f"/api/projects/7/ai-sessions/{sid}").json()["data"]
+            self.assertIsNotNone(detail.get("analysis_sprite_id"))
+            self.assertNotEqual(detail["reference_sprite_id"], detail["analysis_sprite_id"])
+            self.assertEqual(detail["analysis_snapshot"], {"color_count": 9})
+            old_id = detail["analysis_sprite_id"]
+            legacy = {"name": "Hai ảnh", "prompt": "edited", "reference_image": None, "analysis_data": None}
+            self.assertEqual(client.put(f"/api/projects/7/ai-sessions/{sid}", json=legacy).status_code, 200)
+            detail = client.get(f"/api/projects/7/ai-sessions/{sid}").json()["data"]
+            self.assertIsNone(detail["reference_sprite_id"])
+            self.assertEqual(detail["analysis_sprite_id"], old_id)
+            self.assertEqual(detail["analysis_snapshot"], {"color_count": 9})
+            # Xoá ảnh raw trong kho vẫn gỡ liên kết Phân tích và giữ bản lưu phiên.
+            deleted = client.delete(f"/api/sprites/{old_id}/raw?project_id=7")
+            self.assertEqual(deleted.status_code, 200)
+            detail = client.get(f"/api/projects/7/ai-sessions/{sid}").json()["data"]
+            self.assertIsNone(detail["analysis_sprite_id"])
+            self.assertEqual(detail["analysis_snapshot"], {"color_count": 9})
+
+    def test_analysis_column_migration_preserves_legacy_rows(self):
+        """Chỉ thêm cột nullable, chạy hai lần vẫn giữ nguyên toàn bộ giá trị hàng cũ."""
+        from backend.db_schema import ensure_ai_session_columns
+        legacy_engine = create_engine("sqlite:///:memory:")
+        self.addCleanup(legacy_engine.dispose)
+        with legacy_engine.begin() as conn:
+            conn.execute(text("CREATE TABLE project_ai_sessions (id INTEGER PRIMARY KEY, project_id INTEGER, name TEXT, normalized_name TEXT, reference_sprite_id INTEGER, analysis_data TEXT, prompt TEXT)"))
+            conn.execute(text("INSERT INTO project_ai_sessions VALUES (1, 7, 'Cũ', 'cũ', 20, :analysis, 'prompt cũ')"), {"analysis": '{"color_count":2}'})
+            before = conn.execute(text("SELECT * FROM project_ai_sessions")).first()
+            ensure_ai_session_columns(conn)
+            ensure_ai_session_columns(conn)
+            after = conn.execute(text("SELECT id,project_id,name,normalized_name,reference_sprite_id,analysis_data,prompt FROM project_ai_sessions")).first()
+            self.assertEqual(tuple(before), tuple(after))
+            self.assertEqual(tuple(conn.execute(text("SELECT analysis_sprite_id,analysis_snapshot FROM project_ai_sessions")).first()), (None, None))
+
+    def test_delete_failure_rolls_back_links_and_session(self):
+        """Commit lỗi khi xoá phải hoàn lại cả phiên lẫn liên kết ảnh."""
+        with self._client(), TestClient(self.app) as client:
+            sid = client.post("/api/projects/7/ai-sessions", json={"name": "Xoá lỗi", "prompt": "knight", "output_sprite_ids": [self.sprite_1_id]}).json()["data"]["id"]
+            with patch.object(self.db, "commit", side_effect=RuntimeError("commit failed")):
+                self.assertEqual(client.delete(f"/api/projects/7/ai-sessions/{sid}").status_code, 500)
+            self.assertEqual(client.get(f"/api/projects/7/ai-sessions/{sid}").status_code, 200)
+            self.assertEqual(self.db.execute(text("SELECT COUNT(*) FROM project_ai_session_sprites WHERE session_id=:id"), {"id": sid}).scalar(), 1)

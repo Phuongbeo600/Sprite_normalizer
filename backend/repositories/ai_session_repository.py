@@ -138,11 +138,15 @@ class AiSessionRepository(BaseRepository):
                 s.prompt,
                 s.reference_sprite_id,
                 s.analysis_data,
+                s.analysis_sprite_id,
+                s.analysis_snapshot,
                 s.created_at,
                 s.updated_at,
-                (ref.id IS NOT NULL AND ref.project_id = s.project_id AND ref.raw_image_data IS NOT NULL) AS ref_has_raw
+                (ref.id IS NOT NULL AND ref.project_id = s.project_id AND ref.raw_image_data IS NOT NULL) AS ref_has_raw,
+                (original.id IS NOT NULL AND original.project_id = s.project_id AND original.raw_image_data IS NOT NULL) AS analysis_has_raw
             FROM project_ai_sessions s
             LEFT JOIN project_sprites ref ON ref.id = s.reference_sprite_id
+            LEFT JOIN project_sprites original ON original.id = s.analysis_sprite_id
             WHERE s.id = :session_id AND s.project_id = :project_id
             LIMIT 1;
         """)
@@ -185,6 +189,8 @@ class AiSessionRepository(BaseRepository):
             "prompt": row["prompt"],
             "reference_sprite_id": reference_sprite_id,
             "analysis_data": analysis_data,
+            "analysis_sprite_id": int(row["analysis_sprite_id"]) if row["analysis_sprite_id"] is not None and row["analysis_has_raw"] else None,
+            "analysis_snapshot": safe_json_loads(row["analysis_snapshot"], default=None) if isinstance(row["analysis_snapshot"], str) else row["analysis_snapshot"],
             "outputs": outputs,
             "created_at": _format_timestamp(row["created_at"]),
             "updated_at": _format_timestamp(row["updated_at"]),
@@ -194,6 +200,16 @@ class AiSessionRepository(BaseRepository):
         """Kiểm tra phiên AI có tồn tại và thuộc đúng dự án hay không."""
         sql = text("SELECT 1 FROM project_ai_sessions WHERE id = :session_id AND project_id = :project_id LIMIT 1;")
         return db.execute(sql, {"session_id": session_id, "project_id": project_id}).first() is not None
+
+    def delete_session_in_project_in_tx(self, db: Session, project_id: int, session_id: int) -> bool:
+        """Xoá trong transaction của service, giới hạn cả phiên và liên kết theo dự án."""
+        params = {"session_id": session_id, "project_id": project_id}
+        db.execute(text("""
+            DELETE FROM project_ai_session_sprites WHERE session_id = :session_id
+            AND EXISTS (SELECT 1 FROM project_ai_sessions WHERE id = :session_id AND project_id = :project_id)
+        """), params)
+        result = db.execute(text("DELETE FROM project_ai_sessions WHERE id = :session_id AND project_id = :project_id"), params)
+        return result.rowcount > 0
 
     def exists_by_normalized_name(
         self,
@@ -289,14 +305,16 @@ class AiSessionRepository(BaseRepository):
         analysis_data: Optional[Dict[str, Any]],
         prompt: str,
         normalized_name: Optional[str] = None,
+        analysis_sprite_id: Optional[int] = None,
+        analysis_snapshot: Optional[Dict[str, Any]] = None,
     ) -> int:
         """Chèn bản ghi phiên AI mới trong giao dịch hiện tại (chưa commit)."""
         sql = text("""
             INSERT INTO project_ai_sessions (
-                project_id, name, normalized_name, reference_sprite_id, analysis_data, prompt
+                project_id, name, normalized_name, reference_sprite_id, analysis_data, prompt, analysis_sprite_id, analysis_snapshot
             )
             VALUES (
-                :project_id, :name, :normalized_name, :reference_sprite_id, :analysis_data, :prompt
+                :project_id, :name, :normalized_name, :reference_sprite_id, :analysis_data, :prompt, :analysis_sprite_id, :analysis_snapshot
             );
         """)
         norm_key = normalized_name or name_comparison_key(name)
@@ -307,6 +325,8 @@ class AiSessionRepository(BaseRepository):
             "normalized_name": norm_key,
             "reference_sprite_id": reference_sprite_id,
             "analysis_data": analysis_json,
+            "analysis_sprite_id": analysis_sprite_id,
+            "analysis_snapshot": safe_json_dumps(analysis_snapshot) if analysis_snapshot is not None else None,
             "prompt": prompt,
         })
         return int(result.lastrowid)
@@ -321,6 +341,9 @@ class AiSessionRepository(BaseRepository):
         analysis_data: Optional[Dict[str, Any]],
         prompt: str,
         normalized_name: Optional[str] = None,
+        analysis_sprite_id: Optional[int] = None,
+        analysis_snapshot: Optional[Dict[str, Any]] = None,
+        update_analysis: bool = False,
     ) -> bool:
         """Cập nhật bản ghi phiên AI hiện có trong giao dịch hiện tại (chưa commit)."""
         sql = text("""
@@ -329,6 +352,8 @@ class AiSessionRepository(BaseRepository):
                 normalized_name = :normalized_name,
                 reference_sprite_id = :reference_sprite_id,
                 analysis_data = :analysis_data,
+                analysis_sprite_id = CASE WHEN :update_analysis THEN :analysis_sprite_id ELSE analysis_sprite_id END,
+                analysis_snapshot = CASE WHEN :update_analysis THEN :analysis_snapshot ELSE analysis_snapshot END,
                 prompt = :prompt,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = :session_id AND project_id = :project_id;
@@ -342,6 +367,9 @@ class AiSessionRepository(BaseRepository):
             "normalized_name": norm_key,
             "reference_sprite_id": reference_sprite_id,
             "analysis_data": analysis_json,
+            "analysis_sprite_id": analysis_sprite_id,
+            "analysis_snapshot": safe_json_dumps(analysis_snapshot) if analysis_snapshot is not None else None,
+            "update_analysis": update_analysis,
             "prompt": prompt,
         })
         return result.rowcount > 0
@@ -372,7 +400,7 @@ class AiSessionRepository(BaseRepository):
             SELECT
                 s.id,
                 s.name,
-                (s.reference_sprite_id = :sprite_id) AS is_reference,
+                (s.reference_sprite_id = :sprite_id OR s.analysis_sprite_id = :sprite_id) AS is_reference,
                 EXISTS (
                     SELECT 1 FROM project_ai_session_sprites l
                     WHERE l.session_id = s.id AND l.sprite_id = :sprite_id
@@ -381,6 +409,7 @@ class AiSessionRepository(BaseRepository):
             WHERE s.project_id = :project_id
               AND (
                   s.reference_sprite_id = :sprite_id
+                  OR s.analysis_sprite_id = :sprite_id
                   OR EXISTS (
                       SELECT 1 FROM project_ai_session_sprites l
                       WHERE l.session_id = s.id AND l.sprite_id = :sprite_id
@@ -419,6 +448,10 @@ class AiSessionRepository(BaseRepository):
             """),
             {"project_id": project_id, "sprite_id": sprite_id},
         )
+        db.execute(text("""
+            UPDATE project_ai_sessions SET analysis_sprite_id = NULL
+            WHERE project_id = :project_id AND analysis_sprite_id = :sprite_id
+        """), {"project_id": project_id, "sprite_id": sprite_id})
         if not clear_reference_only:
             db.execute(
                 text("DELETE FROM project_ai_session_sprites WHERE sprite_id = :sprite_id;"),
